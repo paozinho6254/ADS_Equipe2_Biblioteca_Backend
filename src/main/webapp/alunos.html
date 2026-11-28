@@ -7,53 +7,54 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-page="alunos">
 <div class="app">
   <nav class="side">
     <div class="brand">UniBiblio</div>
-    <a href="inicio.html">Início</a>
-    <a href="alunos.html" class="on">Alunos</a>
-    <a href="livros.html">Livros e exemplares</a>
-    <a href="emprestimos.html">Empréstimos</a>
-    <a href="devolucoes.html">Devoluções</a>
-    <a href="multas.html">Multas e pagamentos</a>
-    <a href="reservas.html">Reservas</a>
-    <a href="relatorios.html">Relatórios gerenciais</a>
-    <a class="out" href="index.html">Sair</a>
+    <a href="inicio.html" data-roles="BIBLIOTECARIO,ADMINISTRADOR">Início</a>
+    <a href="alunos.html" class="on" data-roles="BIBLIOTECARIO,ADMINISTRADOR">Alunos</a>
+    <a href="livros.html" data-roles="BIBLIOTECARIO,ADMINISTRADOR">Livros e exemplares</a>
+    <a href="emprestimos.html" data-roles="BIBLIOTECARIO">Empréstimos</a>
+    <a href="devolucoes.html" data-roles="BIBLIOTECARIO">Devoluções</a>
+    <a href="multas.html" data-roles="BIBLIOTECARIO">Multas e pagamentos</a>
+    <a href="reservas.html" data-roles="BIBLIOTECARIO,ADMINISTRADOR">Reservas</a>
+    <a href="relatorios.html" data-roles="ADMINISTRADOR">Relatórios gerenciais</a>
+    <a class="out" href="index.html" onclick="sair(event)">Sair</a>
   </nav>
   <main class="main">
-    <div class="top"><h1>Alunos</h1><span class="role">Perfil: Administrador / Bibliotecário</span></div>
+    <div class="top"><h1>Alunos</h1><span class="role" id="user-role">Carregando...</span></div>
+    <div id="feedback" class="alert" role="alert"></div>
     <div class="bar">
-      <input placeholder="Pesquisar por nome ou matrícula" oninput="filtrar(this,'ta')">
-      <button class="btn" onclick="aviso('Preencha o formulário abaixo')">Cadastrar novo aluno</button>
+      <input id="busca-alunos" placeholder="Pesquisar por nome ou matrícula" oninput="filtrar(this,'ta')">
+      <button class="btn" type="button" onclick="document.getElementById('fn').focus()" data-roles="BIBLIOTECARIO,ADMINISTRADOR">Novo aluno</button>
     </div>
     <div class="card">
-  <div class="tw"><table id="ta">
-    <thead><tr><th>Nome</th><th>Matrícula</th><th>Curso</th><th>E-mail</th><th>Situação</th><th>Ações</th></tr></thead>
-    <tbody>
-      <!-- registros inseridos a partir do banco de dados -->
-    </tbody>
-  </table></div>
+      <div class="tw"><table id="ta">
+        <thead><tr><th>Nome</th><th>Matrícula</th><th>Curso</th><th>E-mail</th><th>Situação</th><th>Ações</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
     </div>
     <div class="g2">
-      <div class="card">
+      <form class="card" id="form-aluno" onsubmit="cadastrarAluno(event)">
         <h3>Cadastrar aluno</h3>
-        <label>Nome</label><input id="fn">
-        <label>Matrícula</label><input id="fm">
-        <label>Curso</label><input id="fc">
-        <label>E-mail</label><input id="fe">
-        <label>Endereço</label><input id="fa">
+        <label for="fn">Nome</label><input id="fn" required>
+        <label for="fm">Matrícula</label><input id="fm" required>
+        <label for="fc">Curso</label><input id="fc" required>
+        <label for="fe">E-mail</label><input id="fe" type="email" required>
+        <label for="fa">Endereço</label><input id="fa" required>
+        <label for="fp">Senha inicial</label><input id="fp" type="password" required>
         <div class="qa" style="margin-top:14px">
-          <button class="btn" onclick="aviso('Aluno salvo')">Cadastrar</button>
-          <button class="btn s" onclick="aviso('Cancelado')">Cancelar</button>
+          <button class="btn" type="submit">Cadastrar</button>
+          <button class="btn s" type="reset">Limpar</button>
         </div>
-      </div>
+      </form>
       <div class="card">
         <h3>Situação do aluno</h3>
+        <p class="mu" id="aluno-sel-nome">Selecione um aluno na tabela para ver detalhes.</p>
         <div class="g3">
-          <div class="mini">Empréstimos ativos<br><b>0</b></div>
-          <div class="mini">Empréstimos atrasados<br><b>0</b></div>
-          <div class="mini">Multas pendentes<br><b>R$ 0,00</b></div>
+          <div class="mini">Empréstimos ativos<br><b id="st-ativos">0</b></div>
+          <div class="mini">Empréstimos atrasados<br><b id="st-atrasados">0</b></div>
+          <div class="mini">Multas pendentes<br><b id="st-multas">Não</b></div>
         </div>
       </div>
     </div>

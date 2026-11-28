@@ -7,15 +7,16 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-page="esqueci-senha">
 <div class="lg">
   <div class="hero"><h1>UniBiblio</h1><p>Recuperação de acesso</p></div>
   <div class="lc">
     <div class="card">
+      <div id="feedback" class="alert" role="alert"></div>
       <h2>Recuperar senha</h2>
-      <label>E-mail ou matrícula</label>
-      <input id="fu">
-      <button class="btn go" onclick="aviso('Instruções enviadas para o e-mail cadastrado')">Enviar instruções</button>
+      <label for="fu">E-mail cadastrado</label>
+      <input id="fu" type="email" placeholder="Informe seu e-mail">
+      <button class="btn go" type="button" onclick="solicitarRecuperacao()">Enviar instruções</button>
       <a href="index.html">Voltar ao login</a>
     </div>
   </div>

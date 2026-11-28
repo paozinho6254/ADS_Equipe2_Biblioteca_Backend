@@ -7,43 +7,45 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-page="inicio">
 <div class="app">
   <nav class="side">
     <div class="brand">UniBiblio</div>
-    <a href="inicio.html" class="on">Início</a>
-    <a href="alunos.html">Alunos</a>
-    <a href="livros.html">Livros e exemplares</a>
-    <a href="emprestimos.html">Empréstimos</a>
-    <a href="devolucoes.html">Devoluções</a>
-    <a href="multas.html">Multas e pagamentos</a>
-    <a href="reservas.html">Reservas</a>
-    <a href="relatorios.html">Relatórios gerenciais</a>
-    <a class="out" href="index.html">Sair</a>
+    <a href="inicio.html" class="on" data-roles="BIBLIOTECARIO,ADMINISTRADOR">Início</a>
+    <a href="alunos.html" data-roles="BIBLIOTECARIO,ADMINISTRADOR">Alunos</a>
+    <a href="livros.html" data-roles="BIBLIOTECARIO,ADMINISTRADOR">Livros e exemplares</a>
+    <a href="emprestimos.html" data-roles="BIBLIOTECARIO">Empréstimos</a>
+    <a href="devolucoes.html" data-roles="BIBLIOTECARIO">Devoluções</a>
+    <a href="multas.html" data-roles="BIBLIOTECARIO">Multas e pagamentos</a>
+    <a href="reservas.html" data-roles="BIBLIOTECARIO,ADMINISTRADOR">Reservas</a>
+    <a href="relatorios.html" data-roles="ADMINISTRADOR">Relatórios gerenciais</a>
+    <a class="out" href="index.html" onclick="sair(event)">Sair</a>
   </nav>
   <main class="main">
-    <div class="top"><h1>Início</h1><span class="role">Perfil: Administrador / Bibliotecário</span></div>
+    <div class="top"><h1>Início</h1><span class="role" id="user-role">Carregando...</span></div>
+    <div id="feedback" class="alert" role="alert"></div>
     <div class="g5">
-      <a class="card kpi" href="livros.html"><span>Livros cadastrados</span><b>0</b></a>
-      <a class="card kpi" href="livros.html"><span>Exemplares disponíveis</span><b>0</b></a>
-      <a class="card kpi" href="emprestimos.html"><span>Empréstimos ativos</span><b>0</b></a>
-      <a class="card kpi" href="devolucoes.html"><span>Devoluções atrasadas</span><b>0</b></a>
-      <a class="card kpi" href="multas.html"><span>Multas pendentes</span><b>R$ 0,00</b></a>
+      <a class="card kpi" href="livros.html"><span>Livros cadastrados</span><b id="kpi-livros">0</b></a>
+      <a class="card kpi" href="livros.html"><span>Exemplares disponíveis</span><b id="kpi-disponiveis">0</b></a>
+      <a class="card kpi" href="devolucoes.html"><span>Empréstimos ativos</span><b id="kpi-ativos">0</b></a>
+      <a class="card kpi" href="relatorios.html"><span>Devoluções atrasadas</span><b id="kpi-atrasados">0</b></a>
+      <a class="card kpi" href="multas.html"><span>Multas pendentes</span><b id="kpi-multas">R$ 0,00</b></a>
     </div>
     <div class="g2">
       <div class="card">
         <h3>Alertas</h3>
-        <!-- alertas inseridos a partir do banco de dados -->
+        <div id="alertas-lista"><p class="mu">Carregando alertas...</p></div>
       </div>
       <div class="card">
         <h3>Acesso rápido</h3>
         <div class="qa">
-          <a class="btn s" href="alunos.html">Alunos</a>
-          <a class="btn s" href="livros.html">Livros e exemplares</a>
-          <a class="btn s" href="emprestimos.html">Empréstimos</a>
-          <a class="btn s" href="devolucoes.html">Devoluções</a>
-          <a class="btn s" href="multas.html">Multas e pagamentos</a>
-          <a class="btn s" href="reservas.html">Reservas</a>
+          <a class="btn s" href="alunos.html" data-roles="BIBLIOTECARIO,ADMINISTRADOR">Alunos</a>
+          <a class="btn s" href="livros.html" data-roles="BIBLIOTECARIO,ADMINISTRADOR">Livros e exemplares</a>
+          <a class="btn s" href="emprestimos.html" data-roles="BIBLIOTECARIO">Empréstimos</a>
+          <a class="btn s" href="devolucoes.html" data-roles="BIBLIOTECARIO">Devoluções</a>
+          <a class="btn s" href="multas.html" data-roles="BIBLIOTECARIO">Multas e pagamentos</a>
+          <a class="btn s" href="reservas.html" data-roles="BIBLIOTECARIO,ADMINISTRADOR">Reservas</a>
+          <a class="btn s" href="relatorios.html" data-roles="ADMINISTRADOR">Relatórios gerenciais</a>
         </div>
       </div>
     </div>

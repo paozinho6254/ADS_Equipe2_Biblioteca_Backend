@@ -13,6 +13,7 @@ public class Pagamento {
     private BigDecimal valorPago;
     private LocalDate dataPagamento;
     private ModalidadePagamento modalidade;
+    private Multa multa;
 
     public Pagamento() {
     }
@@ -54,6 +55,14 @@ public class Pagamento {
 
     public void setModalidade(ModalidadePagamento modalidade) {
         this.modalidade = modalidade;
+    }
+
+    public Multa getMulta() {
+        return multa;
+    }
+
+    public void setMulta(Multa multa) {
+        this.multa = multa;
     }
 
     @Override

@@ -7,24 +7,37 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-page="login">
 <div class="lg">
   <div class="hero"><h1>UniBiblio</h1><p>Sistema de Gestão de Biblioteca</p></div>
   <div class="lc">
     <div class="card">
-      <h2>Entrar</h2>
-      <label>E-mail ou matrícula</label>
-      <input id="u" placeholder="Informe seu e-mail ou matrícula">
-      <label>Senha</label>
-      <input id="pw" type="password">
-      <button class="btn go" onclick="entrar()">Entrar</button>
-      <a href="esqueci-senha.html">Esqueci minha senha</a>
-      <p class="mu">Simulação de perfil (protótipo)</p>
-      <div class="qa">
-        <a class="btn s" href="inicio.html">Administrador</a>
-        <a class="btn s" href="inicio.html">Bibliotecário</a>
-        <a class="btn s" href="minha-area.html">Aluno</a>
+      <div id="feedback" class="alert" role="alert"></div>
+
+      <form id="form-login" onsubmit="entrar(event)">
+        <h2>Entrar</h2>
+        <label for="u">E-mail</label>
+        <input id="u" type="email" required placeholder="Informe seu e-mail">
+        <label for="pw">Senha</label>
+        <input id="pw" type="password" required placeholder="Informe sua senha">
+        <button class="btn go" type="submit">Entrar</button>
+      </form>
+
+      <div class="qa" style="justify-content:space-between; margin-top:8px;">
+        <a href="esqueci-senha.html">Esqueci minha senha</a>
+        <a href="#" onclick="alternarCadastroAluno(event)">Não tenho conta (Cadastrar aluno)</a>
       </div>
+
+      <form id="form-auto-cadastro" class="hidden" onsubmit="cadastrarAlunoPublico(event)" style="margin-top:16px; border-top:1px solid var(--border); padding-top:12px;">
+        <h3>Cadastro de Aluno</h3>
+        <label for="cad-nome">Nome completo</label><input id="cad-nome" required>
+        <label for="cad-email">E-mail</label><input id="cad-email" type="email" required>
+        <label for="cad-senha">Senha</label><input id="cad-senha" type="password" required>
+        <label for="cad-matricula">Matrícula</label><input id="cad-matricula" required>
+        <label for="cad-curso">Curso</label><input id="cad-curso" required>
+        <label for="cad-endereco">Endereço</label><input id="cad-endereco" required>
+        <button class="btn go" type="submit">Criar conta</button>
+      </form>
     </div>
   </div>
 </div>
