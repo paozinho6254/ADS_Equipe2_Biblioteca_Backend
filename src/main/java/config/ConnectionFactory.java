@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Locale;
 import java.util.Properties;
 import javax.sql.DataSource;
 
@@ -12,10 +13,6 @@ import javax.sql.DataSource;
  * Fábrica centralizada de conexões JDBC baseada em DataSource.
  */
 public final class ConnectionFactory {
-
-    private static final String DEFAULT_URL = null;
-    private static final String DEFAULT_USER = null;
-    private static final String DEFAULT_PASSWORD = null;
 
     private static volatile DataSource dataSource;
 
@@ -55,27 +52,68 @@ public final class ConnectionFactory {
     private static DataSource criarDataSource() {
         Properties props = carregarProperties();
 
+        // Em produção (Render/Docker), variáveis de ambiente têm precedência sobre db.properties.
         String url = primeiroNaoVazio(
-                props.getProperty("db.url"),
-                props.getProperty("url"),
                 System.getenv("DB_URL"),
-                DEFAULT_URL);
+                props.getProperty("db.url"),
+                props.getProperty("url"));
         String user = primeiroNaoVazio(
-                props.getProperty("db.user"),
-                props.getProperty("user"),
                 System.getenv("DB_USER"),
-                DEFAULT_USER);
+                props.getProperty("db.user"),
+                props.getProperty("user"));
         String password = primeiroNaoNull(
-                props.getProperty("db.password"),
-                props.getProperty("password"),
                 System.getenv("DB_PASSWORD"),
-                DEFAULT_PASSWORD);
+                props.getProperty("db.password"),
+                props.getProperty("password"));
+
+        if (url.isBlank()) {
+            throw new RuntimeException(
+                    "Configuração de banco ausente: defina a variável de ambiente DB_URL ou db.url em db.properties.");
+        }
+        if (user.isBlank()) {
+            throw new RuntimeException(
+                    "Configuração de banco ausente: defina a variável de ambiente DB_USER ou db.user em db.properties.");
+        }
+
+        url = normalizarJdbcUrl(url);
 
         MysqlDataSource mysqlDs = new MysqlDataSource();
         mysqlDs.setURL(url);
         mysqlDs.setUser(user);
         mysqlDs.setPassword(password);
+
+        try {
+            String urlLower = url.toLowerCase(Locale.ROOT);
+            if (!urlLower.contains("sslmode=") && !urlLower.contains("usessl=")
+                    && (!isLocalHost(urlLower) || urlLower.contains(":4000"))) {
+                mysqlDs.setSslMode("REQUIRED");
+            }
+            if (!urlLower.contains("servertimezone=")) {
+                mysqlDs.setServerTimezone("UTC");
+            }
+            if (!urlLower.contains("connecttimeout=")) {
+                mysqlDs.setConnectTimeout(10000);
+            }
+            if (!urlLower.contains("sockettimeout=")) {
+                mysqlDs.setSocketTimeout(15000);
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Falha ao aplicar propriedades de conexão JDBC.", e);
+        }
+
         return mysqlDs;
+    }
+
+    private static String normalizarJdbcUrl(String rawUrl) {
+        String trimmed = rawUrl.trim();
+        if (trimmed.startsWith("mysql://")) {
+            return "jdbc:" + trimmed;
+        }
+        return trimmed;
+    }
+
+    private static boolean isLocalHost(String urlLower) {
+        return urlLower.contains("://localhost") || urlLower.contains("://127.0.0.1");
     }
 
     private static Properties carregarProperties() {
@@ -85,7 +123,7 @@ public final class ConnectionFactory {
                 props.load(is);
             }
         } catch (IOException ignored) {
-            // Mantém fallback para variáveis de ambiente e valores padrão.
+            // Mantém fallback para variáveis de ambiente.
         }
         return props;
     }
@@ -93,7 +131,7 @@ public final class ConnectionFactory {
     private static String primeiroNaoVazio(String... valores) {
         for (String valor : valores) {
             if (valor != null && !valor.isBlank()) {
-                return valor;
+                return valor.trim();
             }
         }
         return "";

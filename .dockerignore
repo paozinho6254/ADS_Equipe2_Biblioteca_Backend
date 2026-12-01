@@ -1,0 +1,12 @@
+target/
+.git/
+.settings/
+.classpath
+.project
+*.war
+src/main/resources/db.properties
+macro/
+docs/
+unibiblio/
+GEMINI.md
+

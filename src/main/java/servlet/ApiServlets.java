@@ -62,7 +62,7 @@ public abstract class ApiServlets extends HttpServlet {
 
     protected JsonNode lerJson(HttpServletRequest req) throws IOException {
         req.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        String corpo = req.getReader().lines().reduce("", (acc, line) -> acc + line);
+        String corpo = req.getReader().lines().collect(java.util.stream.Collectors.joining("\n"));
         if (corpo.isBlank()) {
             return OBJECT_MAPPER.createObjectNode();
         }
@@ -160,9 +160,17 @@ public abstract class ApiServlets extends HttpServlet {
         } catch (SecurityException e) {
             enviarErro(resp, HttpServletResponse.SC_FORBIDDEN, e.getMessage());
         } catch (Exception e) {
+            registrarErroInterno(e);
             enviarErro(resp, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
                     "Erro interno ao processar requisição: " + e.getMessage());
         }
+    }
+
+    private void registrarErroInterno(Exception e) {
+        if (getServletConfig() != null) {
+            log("Erro interno em " + getClass().getSimpleName(), e);
+        }
+        e.printStackTrace(System.err);
     }
 
     protected void enviarJson(HttpServletResponse resp, int status, Object payload) throws IOException {
