@@ -105,11 +105,38 @@ public final class ConnectionFactory {
     }
 
     private static String normalizarJdbcUrl(String rawUrl) {
-        String trimmed = rawUrl.trim();
+        String trimmed = removerAspas(rawUrl.trim());
         if (trimmed.startsWith("mysql://")) {
-            return "jdbc:" + trimmed;
+            trimmed = "jdbc:" + trimmed;
+        }
+        // Remove colchetes acidentais ao redor de host DNS (ex.: jdbc:mysql://[host]:4000/...), preservando IPv6 reais (contêm ':').
+        int schemeIdx = trimmed.indexOf("://");
+        if (schemeIdx >= 0) {
+            int hostStart = schemeIdx + 3;
+            int atIdx = trimmed.indexOf('@', hostStart);
+            if (atIdx >= 0) {
+                hostStart = atIdx + 1;
+            }
+            if (hostStart < trimmed.length() && trimmed.charAt(hostStart) == '[') {
+                int closeIdx = trimmed.indexOf(']', hostStart + 1);
+                if (closeIdx > hostStart) {
+                    String host = trimmed.substring(hostStart + 1, closeIdx);
+                    if (!host.matches("^[0-9a-fA-F:]+$")) {
+                        trimmed = trimmed.substring(0, hostStart) + host + trimmed.substring(closeIdx + 1);
+                    }
+                }
+            }
         }
         return trimmed;
+    }
+
+    private static String removerAspas(String valor) {
+        if (valor.length() >= 2
+                && ((valor.startsWith("\"") && valor.endsWith("\""))
+                        || (valor.startsWith("'") && valor.endsWith("'")))) {
+            return valor.substring(1, valor.length() - 1).trim();
+        }
+        return valor;
     }
 
     private static boolean isLocalHost(String urlLower) {
@@ -131,7 +158,7 @@ public final class ConnectionFactory {
     private static String primeiroNaoVazio(String... valores) {
         for (String valor : valores) {
             if (valor != null && !valor.isBlank()) {
-                return valor.trim();
+                return removerAspas(valor.trim());
             }
         }
         return "";
@@ -140,7 +167,7 @@ public final class ConnectionFactory {
     private static String primeiroNaoNull(String... valores) {
         for (String valor : valores) {
             if (valor != null) {
-                return valor;
+                return removerAspas(valor);
             }
         }
         return "";
