@@ -159,18 +159,31 @@ public abstract class ApiServlets extends HttpServlet {
             enviarErro(resp, HttpServletResponse.SC_CONFLICT, e.getMessage());
         } catch (SecurityException e) {
             enviarErro(resp, HttpServletResponse.SC_FORBIDDEN, e.getMessage());
-        } catch (Exception e) {
-            registrarErroInterno(e);
+        } catch (Throwable t) {
+            registrarErroInterno(t);
+            Throwable causa = obterCausaRaiz(t);
+            String detalhe = t.getMessage();
+            if (causa != null && causa != t && causa.getMessage() != null) {
+                detalhe = detalhe + " | Causa raiz (" + causa.getClass().getSimpleName() + "): " + causa.getMessage();
+            }
             enviarErro(resp, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
-                    "Erro interno ao processar requisição: " + e.getMessage());
+                    "Erro interno ao processar requisição: " + detalhe);
         }
     }
 
-    private void registrarErroInterno(Exception e) {
-        if (getServletConfig() != null) {
-            log("Erro interno em " + getClass().getSimpleName(), e);
+    private Throwable obterCausaRaiz(Throwable t) {
+        Throwable atual = t;
+        while (atual.getCause() != null && atual.getCause() != atual) {
+            atual = atual.getCause();
         }
-        e.printStackTrace(System.err);
+        return atual;
+    }
+
+    private void registrarErroInterno(Throwable t) {
+        if (getServletConfig() != null) {
+            log("Erro interno em " + getClass().getSimpleName(), t);
+        }
+        t.printStackTrace(System.err);
     }
 
     protected void enviarJson(HttpServletResponse resp, int status, Object payload) throws IOException {
