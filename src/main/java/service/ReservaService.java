@@ -44,11 +44,11 @@ public class ReservaService {
         try {
             if (exemplarDAO.contarDisponiveisPorLivro(livroId) > 0) {
                 throw new IllegalStateException(
-                        "Há exemplares disponíveis para empréstimo imediato; reserva não permitida (RN05).");
+                        "Há exemplares disponíveis para empréstimo imediato; reserva não permitida");
             }
             if (reservaDAO.existeAtivaPorAlunoELivro(alunoId, livroId)) {
                 throw new IllegalStateException(
-                        "O aluno já possui uma reserva ativa para este livro (RN05).");
+                        "O aluno já possui uma reserva ativa para este livro");
             }
         } catch (SQLException e) {
             throw new RuntimeException("Erro ao validar condições de reserva.", e);

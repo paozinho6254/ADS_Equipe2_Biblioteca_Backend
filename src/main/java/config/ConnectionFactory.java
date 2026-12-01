@@ -13,10 +13,9 @@ import javax.sql.DataSource;
  */
 public final class ConnectionFactory {
 
-    private static final String DEFAULT_URL =
-            "jdbc:mysql://localhost:3306/unibiblio?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC";
-    private static final String DEFAULT_USER = "root";
-    private static final String DEFAULT_PASSWORD = "SUA_SENHA_MYSQL";
+    private static final String DEFAULT_URL = null;
+    private static final String DEFAULT_USER = null;
+    private static final String DEFAULT_PASSWORD = null;
 
     private static volatile DataSource dataSource;
 
@@ -109,4 +108,3 @@ public final class ConnectionFactory {
         return "";
     }
 }
-

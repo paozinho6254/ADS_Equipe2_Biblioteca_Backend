@@ -3,6 +3,9 @@
 -- Alinhado com ConnectionFactory, DAOs JDBC, CoreDomain, FinancialContext e RNs
 -- =============================================================================
 
+-- caso necessário
+-- DROP DATABASE IF EXISTS unibiblio;
+
 CREATE DATABASE IF NOT EXISTS unibiblio
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_unicode_ci;

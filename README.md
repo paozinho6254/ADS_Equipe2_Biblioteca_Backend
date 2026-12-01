@@ -85,7 +85,7 @@ cp target/unibiblio.war /caminho/do/tomcat/webapps/
 
 Com o Tomcat em execução, acesse no navegador:
 
-- **URL de Login:** `http://localhost:8080/unibiblio/index.html`
+- **URL de Login:** `http://localhost:8080/unibiblio/inicio.html`
 
 Utilize uma das contas pré-cadastradas pelo `seed.sql`:
 
