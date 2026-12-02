@@ -24,9 +24,10 @@
   <main class="main">
     <div class="top"><h1>Multas e pagamentos</h1><span class="role" id="user-role">Carregando...</span></div>
     <div id="feedback" class="alert" role="alert"></div>
-    <div class="qa" id="filtros" style="margin-bottom:16px">
+    <div class="qa" id="filtros" style="margin-bottom:12px">
       <button class="btn" type="button" data-f="TODAS" onclick="filtrarMultas('TODAS')">Todas</button>
-      <button class="btn s" type="button" data-f="PENDENTE" onclick="filtrarMultas('PENDENTE')">Pendentes</button>
+      <button class="btn s" type="button" data-f="PENDENTE" onclick="filtrarMultas('PENDENTE')">Pendentes (Devolvidas)</button>
+      <button class="btn s" type="button" data-f="ESTIMADA" onclick="filtrarMultas('ESTIMADA')">Estimadas (Em Aberto)</button>
       <button class="btn s" type="button" data-f="PAGA" onclick="filtrarMultas('PAGA')">Pagas</button>
     </div>
     <div class="card">

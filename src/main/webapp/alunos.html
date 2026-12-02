@@ -35,10 +35,10 @@
       </table></div>
     </div>
     <div class="g2">
-      <form class="card" id="form-aluno" onsubmit="cadastrarAluno(event)">
+      <form class="card" id="form-aluno" onsubmit="cadastrarAluno(event)" onreset="setTimeout(carregarProximaMatricula, 0)">
         <h3>Cadastrar aluno</h3>
         <label for="fn">Nome</label><input id="fn" required>
-        <label for="fm">Matrícula</label><input id="fm" required>
+        <label for="fm">Matrícula</label><input type="text" id="fm" name="matricula" readonly placeholder="Carregando..." required>
         <label for="fc">Curso</label><input id="fc" required>
         <label for="fe">E-mail</label><input id="fe" type="email" required>
         <label for="fa">Endereço</label><input id="fa" required>

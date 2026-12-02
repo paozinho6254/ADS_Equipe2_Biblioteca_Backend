@@ -25,19 +25,21 @@
 
       <div class="qa" style="justify-content:space-between; margin-top:8px;">
         <a href="esqueci-senha.html">Esqueci minha senha</a>
-        <a href="#" onclick="alternarCadastroAluno(event)">Não tenho conta (Cadastrar aluno)</a>
+        <!-- <a href="#" onclick="alternarCadastroAluno(event)">Não tenho conta (Cadastrar aluno)</a> Aqui tbm peter--> 
       </div>
 
-      <form id="form-auto-cadastro" class="hidden" onsubmit="cadastrarAlunoPublico(event)" style="margin-top:16px; border-top:1px solid var(--border); padding-top:12px;">
+      <!-- O form original está comentado para que não seja possível criar contas de aluno de forma pública.
+      <form id="form-auto-cadastro" class="hidden" onsubmit="cadastrarAlunoPublico(event)" onreset="setTimeout(carregarProximaMatricula, 0)" style="margin-top:16px; border-top:1px solid var(--border); padding-top:12px;">
         <h3>Cadastro de Aluno</h3>
         <label for="cad-nome">Nome completo</label><input id="cad-nome" required>
         <label for="cad-email">E-mail</label><input id="cad-email" type="email" required>
         <label for="cad-senha">Senha</label><input id="cad-senha" type="password" required>
-        <label for="cad-matricula">Matrícula</label><input id="cad-matricula" required>
+        <label for="cad-matricula">Matrícula</label><input type="text" id="cad-matricula" name="matricula" readonly placeholder="Carregando..." required>
         <label for="cad-curso">Curso</label><input id="cad-curso" required>
         <label for="cad-endereco">Endereço</label><input id="cad-endereco" required>
         <button class="btn go" type="submit">Criar conta</button>
       </form>
+      -->
     </div>
   </div>
 </div>

@@ -18,8 +18,7 @@ import model.enums.Perfil;
  */
 public class UsuarioDAO {
 
-    private static final String BASE_SELECT =
-            "SELECT id, nome, email, senha_hash, perfil, matricula, curso, endereco FROM usuarios";
+    private static final String BASE_SELECT = "SELECT id, nome, email, senha_hash, perfil, matricula, curso, endereco FROM usuarios";
 
     public void inserir(Connection conn, Usuario usuario) throws SQLException {
         String sql = "INSERT INTO usuarios (nome, email, senha_hash, perfil, matricula, curso, endereco) "
@@ -55,7 +54,7 @@ public class UsuarioDAO {
         String sql = BASE_SELECT + " WHERE email = ?";
 
         try (Connection conn = ConnectionFactory.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, email);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
@@ -70,7 +69,7 @@ public class UsuarioDAO {
         String sql = BASE_SELECT + " WHERE id = ?";
 
         try (Connection conn = ConnectionFactory.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, id);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
@@ -85,7 +84,7 @@ public class UsuarioDAO {
         String sql = BASE_SELECT + " WHERE id = ? AND perfil = ?";
 
         try (Connection conn = ConnectionFactory.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, id);
             stmt.setString(2, Perfil.ALUNO.name());
             try (ResultSet rs = stmt.executeQuery()) {
@@ -101,7 +100,7 @@ public class UsuarioDAO {
         String sql = BASE_SELECT + " WHERE matricula = ? AND perfil = ?";
 
         try (Connection conn = ConnectionFactory.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, matricula);
             stmt.setString(2, Perfil.ALUNO.name());
             try (ResultSet rs = stmt.executeQuery()) {
@@ -116,12 +115,13 @@ public class UsuarioDAO {
     public java.util.List<Aluno> listarAlunos(String filtro) throws SQLException {
         boolean temFiltro = filtro != null && !filtro.isBlank();
         String sql = temFiltro
-                ? BASE_SELECT + " WHERE perfil = ? AND (LOWER(nome) LIKE ? OR LOWER(matricula) LIKE ? OR LOWER(email) LIKE ?) ORDER BY nome"
+                ? BASE_SELECT
+                        + " WHERE perfil = ? AND (LOWER(nome) LIKE ? OR LOWER(matricula) LIKE ? OR LOWER(email) LIKE ?) ORDER BY nome"
                 : BASE_SELECT + " WHERE perfil = ? ORDER BY nome";
 
         java.util.List<Aluno> alunos = new java.util.ArrayList<>();
         try (Connection conn = ConnectionFactory.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, Perfil.ALUNO.name());
             if (temFiltro) {
                 String termo = "%" + filtro.trim().toLowerCase() + "%";
@@ -136,6 +136,29 @@ public class UsuarioDAO {
             }
         }
         return alunos;
+    }
+
+    public String gerarProximaMatricula(int ano) throws SQLException {
+        String prefixoAno = String.valueOf(ano);
+        String sql = """
+                SELECT COALESCE(MAX(CAST(SUBSTRING(matricula, 5) AS UNSIGNED)), 0) AS ultimo_seq
+                FROM usuarios
+                WHERE perfil = 'ALUNO'
+                  AND matricula LIKE ?
+                  AND CHAR_LENGTH(matricula) = 8
+                """;
+
+        try (Connection conn = config.ConnectionFactory.getConnection();
+                PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, prefixoAno + "%");
+            try (ResultSet rs = stmt.executeQuery()) {
+                int proximoSeq = 1;
+                if (rs.next()) {
+                    proximoSeq = rs.getInt("ultimo_seq") + 1;
+                }
+                return String.format("%d%04d", ano, proximoSeq);
+            }
+        }
     }
 
     private Usuario mapearUsuario(ResultSet rs) throws SQLException {
