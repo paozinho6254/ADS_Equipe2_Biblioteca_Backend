@@ -58,6 +58,43 @@
         </div>
       </div>
     </div>
+    <div class="card" id="card-historico-aluno" style="margin-top:16px">
+      <div class="bar" style="margin-bottom:10px">
+        <h3 style="margin:0">Histórico completo do aluno <span class="mu" id="hist-aluno-titulo"></span></h3>
+        <select id="filtro-hist-admin" onchange="filtrarHistoricoAlunoAdmin()" style="max-width:230px">
+          <option value="TODOS">Todas as situações</option>
+          <option value="ATIVO">Ativos</option>
+          <option value="DEVOLVIDO_NO_PRAZO">Devolvidos no prazo</option>
+          <option value="DEVOLVIDO_COM_ATRASO">Devolvidos com atraso</option>
+        </select>
+      </div>
+      <div class="tw"><table id="tha-admin">
+        <thead>
+          <tr>
+            <th>Livro</th>
+            <th>Exemplar</th>
+            <th>Retirada</th>
+            <th>Previsão</th>
+            <th>Devolução</th>
+            <th>Situação</th>
+          </tr>
+        </thead>
+        <tbody><tr><td colspan="6" class="mu">Clique em "Ver situação" na tabela acima para carregar o histórico do aluno.</td></tr></tbody>
+      </table></div>
+
+      <h4 style="margin:16px 0 8px">Multas do aluno</h4>
+      <div class="tw"><table id="thm-admin">
+        <thead>
+          <tr>
+            <th>Livro</th>
+            <th>Dias de atraso</th>
+            <th>Valor</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody><tr><td colspan="4" class="mu">Nenhum aluno selecionado.</td></tr></tbody>
+      </table></div>
+    </div>
   </main>
 </div>
 <script src="script.js"></script>

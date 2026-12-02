@@ -5,9 +5,18 @@ let alunoEmprestimoSelecionado = null;
 let exemplarEmprestimoSelecionado = null;
 let codigoDevolucaoAtual = null;
 let ultimoComprovanteCodigo = null;
+let ultimoComprovantePagamento = null;
+
 let cacheEmprestimosAtivos = [];
 let cacheMultas = [];
 let cacheRelatorioAtrasos = [];
+let ultimoRelatorioFiltrado = [];
+let cacheAlunosEmprestimo = [];
+let cacheHistoricoAlunoAdmin = [];
+let cacheHistoricoAlunoProprio = [];
+
+let filtroAtualMultas = "TODAS";
+const VALOR_DIARIO_MULTA = 2.00;
 
 const PAGE_ROLES = {
   "inicio": ["BIBLIOTECARIO", "ADMINISTRADOR"],
@@ -19,6 +28,7 @@ const PAGE_ROLES = {
   "reservas": ["BIBLIOTECARIO", "ADMINISTRADOR"],
   "relatorios": ["ADMINISTRADOR"],
   "minha-area": ["ALUNO"],
+  "historico-aluno": ["ALUNO"],
   "reservas-aluno": ["ALUNO"]
 };
 
@@ -39,6 +49,15 @@ function esc(valor) {
     .replace(/'/g, "&#39;");
 }
 
+function normalizarDataIso(valor) {
+  if (!valor) return "";
+  if (Array.isArray(valor) && valor.length >= 3) {
+    const [ano, mes, dia] = valor;
+    return `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+  }
+  return String(valor).trim().slice(0, 10);
+}
+
 function hojeIso() {
   const d = new Date();
   const y = d.getFullYear();
@@ -48,16 +67,30 @@ function hojeIso() {
 }
 
 function somarDiasIso(isoDate, dias) {
-  const [y, m, d] = isoDate.split("-").map(Number);
+  const norm = normalizarDataIso(isoDate);
+  const [y, m, d] = norm.split("-").map(Number);
   const dt = new Date(y, m - 1, d + dias);
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 }
 
-function formatarDataBr(isoDate) {
-  if (!isoDate || typeof isoDate !== "string") return "—";
+function formatarDataBr(valor) {
+  const isoDate = normalizarDataIso(valor);
+  if (!isoDate) return "—";
   const partes = isoDate.split("-");
   if (partes.length !== 3) return isoDate;
   return `${partes[2]}/${partes[1]}/${partes[0]}`;
+}
+
+function calcularDiasAtraso(dataPrevista, hojeStr) {
+  const prevIso = normalizarDataIso(dataPrevista);
+  const hojeNormalizado = normalizarDataIso(hojeStr);
+  if (!prevIso || !hojeNormalizado || prevIso >= hojeNormalizado) return 0;
+
+  const [a1, m1, d1] = prevIso.split("-").map(Number);
+  const [a2, m2, d2] = hojeNormalizado.split("-").map(Number);
+  const dtPrev = Date.UTC(a1, m1 - 1, d1);
+  const dtHoje = Date.UTC(a2, m2 - 1, d2);
+  return Math.max(0, Math.floor((dtHoje - dtPrev) / (1000 * 60 * 60 * 24)));
 }
 
 function formatarMoeda(valor) {
@@ -214,6 +247,7 @@ async function inicializarPagina() {
       case "reservas": await carregarReservasAdmin(); break;
       case "relatorios": await carregarRelatorios(); break;
       case "minha-area": await carregarMinhaArea(); break;
+      case "historico-aluno": await carregarHistoricoAluno(); break;
       case "reservas-aluno": await carregarReservasAluno(); break;
     }
   } catch (err) {
@@ -255,7 +289,7 @@ function alternarCadastroAluno(event) {
   }
 }
 
-/** Peter, para fins didáticos, vamos deixar este trecho documentado para que o aluno não se cadastre.
+/** Autocadastro público mantido desativado: apenas equipe interna cadastra alunos.
 async function cadastrarAlunoPublico(event) {
   event.preventDefault();
   limparFeedback();
@@ -279,7 +313,7 @@ async function cadastrarAlunoPublico(event) {
     exibirFeedback(err.message, "error");
   }
 }
- */
+*/
 
 function solicitarRecuperacao() {
   const email = document.getElementById("fu").value.trim();
@@ -303,20 +337,39 @@ async function sair(event) {
 // ---------- Início (Dashboard) ----------
 
 async function carregarInicio() {
-  const [livros, ativos, multas] = await Promise.all([
+  const [livros, resumoDisp, ativos, multas] = await Promise.all([
     apiFetch("api/livros"),
+    apiFetch("api/exemplares/resumo"),
     apiFetch("api/emprestimos/ativos"),
     apiFetch("api/multas")
   ]);
 
-  const hoje = hojeIso();
+  const hoje = normalizarDataIso(hojeIso());
   const listaLivros = livros || [];
   const listaAtivos = ativos || [];
   const listaMultas = multas || [];
 
-  // 1. Empréstimos ainda ATIVOS e vencidos (não devolvidos)
+  // Total de exemplares disponíveis (usa o resumo da API ou fallback nas propriedades do livro)
+  let totalDisponiveis = 0;
+  if (resumoDisp && typeof resumoDisp === "object") {
+    totalDisponiveis = Object.values(resumoDisp).reduce((acc, qtd) => acc + Number(qtd || 0), 0);
+  } else {
+    totalDisponiveis = listaLivros.reduce((acc, l) => {
+      if (typeof l.exemplaresDisponiveis === "number") return acc + l.exemplaresDisponiveis;
+      if (typeof l.quantidadeDisponivel === "number") return acc + l.quantidadeDisponivel;
+      if (Array.isArray(l.exemplares)) {
+        return acc + l.exemplares.filter(ex => ex.status === "DISPONIVEL").length;
+      }
+      return acc;
+    }, 0);
+  }
+
+  // 1. Empréstimos ainda ATIVOS e vencidos (não devolvidos -> multa estimada)
   const atrasadosEmAberto = listaAtivos
-    .filter(e => e.dataPrevista && e.dataPrevista < hoje)
+    .filter(e => {
+      const prev = normalizarDataIso(e.dataPrevista);
+      return prev && prev < hoje;
+    })
     .map(e => {
       const dias = calcularDiasAtraso(e.dataPrevista, hoje);
       return {
@@ -329,20 +382,19 @@ async function carregarInicio() {
   // 2. Multas já registradas de livros DEVOLVIDOS com atraso e ainda não pagas
   const multasPendentesDevolvidos = listaMultas.filter(m => m.status === "PENDENTE");
 
-  // Soma total para o KPI (consolidadas + estimadas)
   const totalConsolidado = multasPendentesDevolvidos.reduce((acc, m) => acc + Number(m.valor || 0), 0);
   const totalEstimado = atrasadosEmAberto.reduce((acc, item) => acc + item.valorEstimado, 0);
 
   document.getElementById("kpi-livros").textContent = listaLivros.length;
+  document.getElementById("kpi-disponiveis").textContent = totalDisponiveis;
   document.getElementById("kpi-ativos").textContent = listaAtivos.length;
   document.getElementById("kpi-atrasados").textContent = atrasadosEmAberto.length;
   document.getElementById("kpi-multas").textContent = formatarMoeda(totalConsolidado + totalEstimado);
 
-  // Renderização dos alertas com 2 etiquetas por item
+  // Renderização dos alertas com duas etiquetas por item
   const boxAlertas = document.getElementById("alertas-lista");
   const alertasHtml = [];
 
-  // Alertas de livros já devolvidos que deixaram multa pendente
   multasPendentesDevolvidos.forEach(m => {
     const aluno = m.emprestimo?.aluno?.nome || "Aluno";
     const titulo = m.emprestimo?.exemplar?.livro?.titulo || "Livro";
@@ -357,7 +409,6 @@ async function carregarInicio() {
     `);
   });
 
-  // Alertas de livros ainda não devolvidos (ativos e vencidos)
   atrasadosEmAberto.forEach(item => {
     const aluno = item.emprestimo?.aluno?.nome || "Aluno";
     const titulo = item.emprestimo?.exemplar?.livro?.titulo || "Livro";
@@ -377,7 +428,7 @@ async function carregarInicio() {
     : '<p class="mu">Nenhum alerta de atraso ou multa pendente no momento.</p>';
 }
 
-// ---------- Alunos (UC1e1 / RN02 / RN07) ----------
+// ---------- Alunos (UC1e1 / RN02 / RN07 / Histórico para Admin e Bibliotecário) ----------
 
 async function carregarAlunos() {
   const [alunos, ativos, multas] = await Promise.all([
@@ -386,10 +437,13 @@ async function carregarAlunos() {
     apiFetch("api/multas")
   ]);
 
-  const hoje = hojeIso();
+  const hoje = normalizarDataIso(hojeIso());
   const alunosComAtraso = new Set(
     (ativos || [])
-      .filter(e => e.dataPrevista && e.dataPrevista < hoje && e.aluno)
+      .filter(e => {
+        const prev = normalizarDataIso(e.dataPrevista);
+        return prev && prev < hoje && e.aluno;
+      })
       .map(e => e.aluno.id)
   );
   const alunosComMulta = new Set(
@@ -401,39 +455,124 @@ async function carregarAlunos() {
   const tbody = document.querySelector("#ta tbody");
   if (!alunos || alunos.length === 0) {
     tbody.innerHTML = '<tr><td colspan="6" class="mu">Nenhum aluno cadastrado.</td></tr>';
-    return;
+  } else {
+    tbody.innerHTML = alunos.map(a => {
+      const inadimplente = alunosComAtraso.has(a.id) || alunosComMulta.has(a.id);
+      const badge = inadimplente
+        ? '<span class="b r">Inadimplente</span>'
+        : '<span class="b g">Regular</span>';
+      return `
+        <tr>
+          <td>${esc(a.nome)}</td>
+          <td>${esc(a.matricula)}</td>
+          <td>${esc(a.curso)}</td>
+          <td>${esc(a.email)}</td>
+          <td>${badge}</td>
+          <td class="ac">
+            <button class="btn s sm" type="button" onclick="verSituacaoAluno(${a.id}, '${esc(a.nome)}')">Ver situação</button>
+          </td>
+        </tr>`;
+    }).join("");
   }
 
-  tbody.innerHTML = alunos.map(a => {
-    const inadimplente = alunosComAtraso.has(a.id) || alunosComMulta.has(a.id);
-    const badge = inadimplente
-      ? '<span class="b r">Inadimplente</span>'
-      : '<span class="b g">Regular</span>';
-    return `
-      <tr>
-        <td>${esc(a.nome)}</td>
-        <td>${esc(a.matricula)}</td>
-        <td>${esc(a.curso)}</td>
-        <td>${esc(a.email)}</td>
-        <td>${badge}</td>
-        <td class="ac">
-          <button class="btn s sm" type="button" onclick="verSituacaoAluno(${a.id}, '${esc(a.nome)}')">Ver situação</button>
-        </td>
-      </tr>`;
-  }).join("");
+  // Pré-carrega a próxima matrícula institucional ao abrir a tela de alunos
+  await carregarProximaMatricula();
 }
 
-async function verSituacaoAluno(alunoId, nome) {
+async function verSituacaoAluno(alunoId, alunoNome) {
   limparFeedback();
   try {
-    const resumo = await apiFetch(`api/emprestimos/inadimplencia?alunoId=${alunoId}`);
-    document.getElementById("aluno-sel-nome").textContent = `Aluno selecionado: ${nome}`;
-    document.getElementById("st-ativos").textContent = resumo.emprestimosAtivos;
-    document.getElementById("st-atrasados").textContent = resumo.emprestimosAtrasados;
-    document.getElementById("st-multas").textContent = resumo.possuiMultaPendente ? "Sim (PENDENTE)" : "Não";
+    const [ativos, multas, historico] = await Promise.all([
+      apiFetch(`api/emprestimos/ativos?alunoId=${alunoId}`),
+      apiFetch(`api/multas?alunoId=${alunoId}`),
+      apiFetch(`api/emprestimos/historico?alunoId=${alunoId}`)
+    ]);
+
+    const hoje = normalizarDataIso(hojeIso());
+    const listaAtivos = ativos || [];
+    const listaMultas = multas || [];
+    cacheHistoricoAlunoAdmin = historico || [];
+
+    const qtdAtrasados = listaAtivos.filter(e => {
+      const prev = normalizarDataIso(e.dataPrevista);
+      return prev && prev < hoje;
+    }).length;
+    const qtdMultasPendentes = listaMultas.filter(m => m.status === "PENDENTE").length;
+
+    document.getElementById("aluno-sel-nome").innerHTML = `<b>${esc(alunoNome)}</b>`;
+    document.getElementById("st-ativos").textContent = listaAtivos.length;
+    document.getElementById("st-atrasados").textContent = qtdAtrasados;
+    document.getElementById("st-multas").textContent = qtdMultasPendentes > 0 ? `Sim (${qtdMultasPendentes})` : "Não";
+
+    const tituloHist = document.getElementById("hist-aluno-titulo");
+    if (tituloHist) {
+      tituloHist.textContent = `— ${alunoNome}`;
+    }
+
+    const selectFiltro = document.getElementById("filtro-hist-admin");
+    if (selectFiltro) selectFiltro.value = "TODOS";
+
+    renderizarHistoricoAlunoAdmin(cacheHistoricoAlunoAdmin);
+
+    const tbodyMultas = document.querySelector("#thm-admin tbody");
+    if (tbodyMultas) {
+      if (listaMultas.length === 0) {
+        tbodyMultas.innerHTML = '<tr><td colspan="4" class="mu">Nenhuma multa registrada para este aluno.</td></tr>';
+      } else {
+        tbodyMultas.innerHTML = listaMultas.map(m => {
+          const titulo = m.emprestimo?.exemplar?.livro?.titulo || "—";
+          return `
+            <tr>
+              <td>${esc(titulo)}</td>
+              <td>${m.diasAtraso} dia(s)</td>
+              <td>${formatarMoeda(m.valor)}</td>
+              <td>${badgeStatus(m.status)}</td>
+            </tr>`;
+        }).join("");
+      }
+    }
   } catch (err) {
     exibirFeedback(err.message, "error");
   }
+}
+
+function filtrarHistoricoAlunoAdmin() {
+  const filtro = document.getElementById("filtro-hist-admin")?.value || "TODOS";
+  const filtrados = cacheHistoricoAlunoAdmin.filter(
+    e => filtro === "TODOS" || e.status === filtro
+  );
+  renderizarHistoricoAlunoAdmin(filtrados);
+}
+
+function renderizarHistoricoAlunoAdmin(lista) {
+  const tbody = document.querySelector("#tha-admin tbody");
+  if (!tbody) return;
+
+  if (!lista || lista.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="mu">Nenhum registro encontrado para este filtro.</td></tr>';
+    return;
+  }
+
+  const hoje = normalizarDataIso(hojeIso());
+  tbody.innerHTML = lista.map(e => {
+    const titulo = e.exemplar?.livro?.titulo || "—";
+    const codigo = e.exemplar?.codigoBarras || "—";
+    const prevIso = normalizarDataIso(e.dataPrevista);
+    const atrasadoAtivo = e.status === "ATIVO" && prevIso && prevIso < hoje;
+    const situacao = atrasadoAtivo
+      ? '<span class="b r">Atrasado (Em aberto)</span>'
+      : badgeStatus(e.status);
+
+    return `
+      <tr>
+        <td>${esc(titulo)}</td>
+        <td>${esc(codigo)}</td>
+        <td>${formatarDataBr(e.dataInicio)}</td>
+        <td>${formatarDataBr(e.dataPrevista)}</td>
+        <td>${e.dataDevolucao ? formatarDataBr(e.dataDevolucao) : '<span class="mu">Em aberto</span>'}</td>
+        <td>${situacao}</td>
+      </tr>`;
+  }).join("");
 }
 
 async function cadastrarAluno(event) {
@@ -465,9 +604,8 @@ async function carregarProximaMatricula() {
   if (!campoMatricula) return;
 
   try {
-    const resp = await fetch("api/auth/proxima-matricula");
-    if (resp.ok) {
-      const dados = await resp.json();
+    const dados = await apiFetch("api/auth/proxima-matricula");
+    if (dados && dados.matricula) {
       campoMatricula.value = dados.matricula;
     }
   } catch (e) {
@@ -582,13 +720,25 @@ async function carregarExemplaresLivro(livroId, titulo) {
   }
 }
 
-// ---------- Empréstimos (UC8 / UC9 / RN07 / RN08) ----------
+// ---------- Empréstimos (UC8 / UC9 / RN07 / RN08 — Busca por Nome, Matrícula ou E-mail) ----------
 
 function carregarEmprestimos() {
   const hoje = hojeIso();
   const prevista = somarDiasIso(hoje, 7);
   document.getElementById("dt-inicio").value = formatarDataBr(hoje);
   document.getElementById("dt-prevista").value = formatarDataBr(prevista);
+
+  cacheAlunosEmprestimo = [];
+  const inputAluno = document.getElementById("lm");
+  if (inputAluno && !inputAluno.dataset.enterBound) {
+    inputAluno.dataset.enterBound = "1";
+    inputAluno.addEventListener("keydown", e => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        localizarAlunoEmprestimo();
+      }
+    });
+  }
 }
 
 function atualizarBadgeValidacao(id, ok, textoOk, textoErro) {
@@ -606,19 +756,87 @@ function atualizarBadgeValidacao(id, ok, textoOk, textoErro) {
   }
 }
 
+function normalizarBuscaAluno(texto) {
+  return String(texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
 async function localizarAlunoEmprestimo() {
   limparFeedback();
-  const matricula = document.getElementById("lm").value.trim();
-  if (!matricula) {
-    exibirFeedback("Informe a matrícula do aluno.", "error");
+  const termo = document.getElementById("lm").value.trim();
+  if (!termo) {
+    exibirFeedback("Informe o nome, matrícula ou e-mail do aluno.", "error");
     return;
   }
 
   try {
-    const aluno = await apiFetch(`api/auth/alunos?matricula=${encodeURIComponent(matricula)}`);
+    if (cacheAlunosEmprestimo.length === 0) {
+      cacheAlunosEmprestimo = (await apiFetch("api/auth/alunos")) || [];
+    }
+
+    const busca = normalizarBuscaAluno(termo);
+    const exatoMatricula = cacheAlunosEmprestimo.find(
+      a => normalizarBuscaAluno(a.matricula) === busca
+    );
+    const encontrados = exatoMatricula
+      ? [exatoMatricula]
+      : cacheAlunosEmprestimo.filter(a =>
+          normalizarBuscaAluno(a.nome).includes(busca) ||
+          normalizarBuscaAluno(a.matricula).includes(busca) ||
+          normalizarBuscaAluno(a.email).includes(busca)
+        );
+
+    if (encontrados.length === 0) {
+      alunoEmprestimoSelecionado = null;
+      document.getElementById("info-aluno").innerHTML = "<b>—</b>";
+      atualizarBadgeValidacao("val-aluno", false, "OK", "Não encontrado");
+      atualizarBadgeValidacao("val-atraso", null);
+      atualizarBadgeValidacao("val-multa", null);
+      exibirFeedback("Nenhum aluno encontrado para o termo informado.", "error");
+      return;
+    }
+
+    if (encontrados.length === 1) {
+      await selecionarAlunoEmprestimoPorId(encontrados[0].id);
+      return;
+    }
+
+    // Múltiplos resultados (homônimos ou nomes parecidos): exibe botões para desempate
+    alunoEmprestimoSelecionado = null;
+    atualizarBadgeValidacao("val-aluno", null);
+    atualizarBadgeValidacao("val-atraso", null);
+    atualizarBadgeValidacao("val-multa", null);
+
+    document.getElementById("info-aluno").innerHTML =
+      `<b>${encontrados.length} alunos encontrados:</b><div class="qa" style="margin-top:6px">` +
+      encontrados.map(a =>
+        `<button class="btn s sm" type="button" onclick="selecionarAlunoEmprestimoPorId(${a.id})">` +
+        `${esc(a.nome)} — ${esc(a.matricula)} (${esc(a.curso)})</button>`
+      ).join("") +
+      `</div>`;
+  } catch (err) {
+    alunoEmprestimoSelecionado = null;
+    document.getElementById("info-aluno").innerHTML = "<b>—</b>";
+    atualizarBadgeValidacao("val-aluno", false, "OK", "Não encontrado");
+    atualizarBadgeValidacao("val-atraso", null);
+    atualizarBadgeValidacao("val-multa", null);
+    exibirFeedback(err.message, "error");
+  }
+}
+
+async function selecionarAlunoEmprestimoPorId(alunoId) {
+  limparFeedback();
+  const aluno = cacheAlunosEmprestimo.find(a => a.id === alunoId);
+  if (!aluno) return;
+
+  try {
     const situacao = await apiFetch(`api/emprestimos/inadimplencia?alunoId=${aluno.id}`);
     alunoEmprestimoSelecionado = aluno;
 
+    document.getElementById("lm").value = aluno.nome;
     document.getElementById("info-aluno").innerHTML =
       `<b>${esc(aluno.nome)}</b> — Matrícula: ${esc(aluno.matricula)} (${esc(aluno.curso)})`;
 
@@ -698,7 +916,7 @@ async function registrarEmprestimo(event) {
 async function carregarDevolucoes() {
   cacheEmprestimosAtivos = await apiFetch("api/emprestimos/ativos");
   const tbody = document.querySelector("#td tbody");
-  const hoje = hojeIso();
+  const hoje = normalizarDataIso(hojeIso());
 
   if (!cacheEmprestimosAtivos || cacheEmprestimosAtivos.length === 0) {
     tbody.innerHTML = '<tr><td colspan="7" class="mu">Nenhum empréstimo ativo no momento.</td></tr>';
@@ -706,7 +924,8 @@ async function carregarDevolucoes() {
   }
 
   tbody.innerHTML = cacheEmprestimosAtivos.map(emp => {
-    const atrasado = emp.dataPrevista && emp.dataPrevista < hoje;
+    const prevIso = normalizarDataIso(emp.dataPrevista);
+    const atrasado = prevIso && prevIso < hoje;
     const codigo = emp.exemplar ? emp.exemplar.codigoBarras : "";
     const titulo = (emp.exemplar && emp.exemplar.livro) ? emp.exemplar.livro.titulo : "";
     const alunoNome = emp.aluno ? emp.aluno.nome : "";
@@ -801,31 +1020,7 @@ async function imprimirComprovantePdf() {
   }
 }
 
-// ---------- Multas e Pagamentos (UC12 / RN11 / RN12) ----------
-
-const VALOR_DIARIO_MULTA = 2.00;
-let filtroAtualMultas = "TODAS";
-
-function normalizarDataIso(valor) {
-  if (!valor) return "";
-  if (Array.isArray(valor) && valor.length >= 3) {
-    const [ano, mes, dia] = valor;
-    return `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
-  }
-  return String(valor).trim().slice(0, 10);
-}
-
-function calcularDiasAtraso(dataPrevista, hojeStr) {
-  const prevIso = normalizarDataIso(dataPrevista);
-  const hojeNormalizado = normalizarDataIso(hojeStr);
-  if (!prevIso || !hojeNormalizado || prevIso >= hojeNormalizado) return 0;
-
-  const [a1, m1, d1] = prevIso.split("-").map(Number);
-  const [a2, m2, d2] = hojeNormalizado.split("-").map(Number);
-  const dtPrev = Date.UTC(a1, m1 - 1, d1);
-  const dtHoje = Date.UTC(a2, m2 - 1, d2);
-  return Math.max(0, Math.floor((dtHoje - dtPrev) / (1000 * 60 * 60 * 24)));
-}
+// ---------- Multas e Pagamentos (UC12 / RN11 / RN12 / Comprovante TXT) ----------
 
 async function carregarMultas() {
   const [multas, pagamentos, ativos] = await Promise.all([
@@ -936,15 +1131,43 @@ async function registrarPagamento(event) {
     return;
   }
 
+  const valorPago = Number(document.getElementById("pv").value);
+  const modalidade = document.getElementById("pm").value;
+  const multaOriginal = cacheMultas.find(item => item.id === multaId) || {};
+
   try {
-    await apiFetch("api/multas/pagamentos", {
+    const pagamento = await apiFetch("api/multas/pagamentos", {
       method: "POST",
       body: {
         multaId,
-        valorPago: Number(document.getElementById("pv").value),
-        modalidade: document.getElementById("pm").value
+        valorPago,
+        modalidade
       }
     });
+
+    const emp = pagamento?.multa?.emprestimo || multaOriginal.emprestimo || {};
+    const aluno = emp.aluno || {};
+    const exemplar = emp.exemplar || {};
+    const livro = exemplar.livro || {};
+
+    ultimoComprovantePagamento = {
+      pagamentoId: pagamento?.id || "—",
+      multaId,
+      dataPagamento: formatarDataBr(pagamento?.dataPagamento || hojeIso()),
+      horaEmissao: new Date().toLocaleTimeString("pt-BR"),
+      alunoNome: aluno.nome || "—",
+      alunoMatricula: aluno.matricula || "—",
+      alunoCurso: aluno.curso || "—",
+      livroTitulo: livro.titulo || "—",
+      codigoBarras: exemplar.codigoBarras || "—",
+      diasAtraso: pagamento?.multa?.diasAtraso ?? multaOriginal.diasAtraso ?? 0,
+      valorPago: formatarMoeda(pagamento?.valorPago ?? valorPago),
+      modalidade: pagamento?.modalidade || modalidade,
+      operador: (typeof usuarioAtual !== "undefined" && usuarioAtual?.nome) ? usuarioAtual.nome : "Bibliotecário"
+    };
+
+    abrirModalComprovante(ultimoComprovantePagamento);
+
     document.getElementById("form-pagamento").reset();
     document.getElementById("pm-multa-id").value = "";
     document.getElementById("info-multa").innerHTML = "<b>Selecione uma multa pendente na tabela</b>";
@@ -955,91 +1178,73 @@ async function registrarPagamento(event) {
   }
 }
 
-// Renomeie abaixo para o nome exato que seu DOMContentLoaded chama em data-page="inicio"
-async function carregarInicio() {
-  const [livros, ativos, multas] = await Promise.all([
-    apiFetch("api/livros"),
-    apiFetch("api/emprestimos/ativos"),
-    apiFetch("api/multas")
-  ]);
+function abrirModalComprovante(dados) {
+  const modal = document.getElementById("modal-comprovante-pagamento");
+  const box = document.getElementById("detalhes-comprovante-pagamento");
+  if (!modal || !box) return;
 
-  const hoje = normalizarDataIso(hojeIso());
-  const listaLivros = livros || [];
-  const listaAtivos = ativos || [];
-  const listaMultas = multas || [];
+  box.innerHTML = `
+    <div><b>Comprovante Nº:</b> ${esc(String(dados.pagamentoId))} (Multa #${esc(String(dados.multaId))})</div>
+    <div><b>Data / Hora:</b> ${esc(dados.dataPagamento)} às ${esc(dados.horaEmissao)}</div>
+    <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0">
+    <div><b>Aluno:</b> ${esc(dados.alunoNome)}</div>
+    <div><b>Matrícula:</b> ${esc(dados.alunoMatricula)} | <b>Curso:</b> ${esc(dados.alunoCurso)}</div>
+    <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0">
+    <div><b>Livro:</b> ${esc(dados.livroTitulo)}</div>
+    <div><b>Exemplar:</b> ${esc(dados.codigoBarras)} | <b>Atraso:</b> ${esc(String(dados.diasAtraso))} dia(s)</div>
+    <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0">
+    <div><b>Modalidade:</b> ${esc(dados.modalidade)}</div>
+    <div><b>Valor Pago:</b> <span style="font-size:1.05rem;font-weight:700">${esc(dados.valorPago)}</span></div>
+    <div><b>Atendente:</b> ${esc(dados.operador)}</div>
+  `;
 
-  // 1. Empréstimos ATIVOS com dataPrevista vencida (multa prevista)
-  const atrasadosEmAberto = listaAtivos
-    .filter(e => {
-      const prev = normalizarDataIso(e.dataPrevista);
-      return prev && prev < hoje;
-    })
-    .map(e => {
-      const dias = calcularDiasAtraso(e.dataPrevista, hoje);
-      return {
-        emprestimo: e,
-        diasAtraso: dias,
-        valorEstimado: dias * VALOR_DIARIO_MULTA
-      };
-    });
+  modal.style.display = "flex";
+}
 
-  // 2. Multas já geradas de livros DEVOLVIDOS com atraso e ainda não quitadas
-  const multasPendentesDevolvidos = listaMultas.filter(m => m.status === "PENDENTE");
+function fecharModalComprovante() {
+  const modal = document.getElementById("modal-comprovante-pagamento");
+  if (modal) modal.style.display = "none";
+}
 
-  // Soma multas consolidadas + multas previstas
-  const totalConsolidado = multasPendentesDevolvidos.reduce((acc, m) => acc + Number(m.valor || 0), 0);
-  const totalEstimado = atrasadosEmAberto.reduce((acc, item) => acc + item.valorEstimado, 0);
+function baixarComprovantePagamentoTxt() {
+  if (!ultimoComprovantePagamento) return;
+  const d = ultimoComprovantePagamento;
 
-  const totalDisponiveis = listaLivros.reduce((acc, l) => {
-    if (typeof l.exemplaresDisponiveis === "number") return acc + l.exemplaresDisponiveis;
-    if (typeof l.quantidadeDisponivel === "number") return acc + l.quantidadeDisponivel;
-    if (Array.isArray(l.exemplares)) {
-      return acc + l.exemplares.filter(ex => ex.status === "DISPONIVEL").length;
-    }
-    return acc;
-  }, 0);
+  const conteudo = [
+    "============================================================",
+    "           UNIBIBLIO - COMPROVANTE DE PAGAMENTO             ",
+    "============================================================",
+    `Comprovante N.: ${d.pagamentoId} (Multa #${d.multaId})`,
+    `Data/Hora.....: ${d.dataPagamento} as ${d.horaEmissao}`,
+    "------------------------------------------------------------",
+    "DADOS DO ALUNO",
+    `Nome..........: ${d.alunoNome}`,
+    `Matricula.....: ${d.alunoMatricula}`,
+    `Curso.........: ${d.alunoCurso}`,
+    "------------------------------------------------------------",
+    "REFERENCIA DO EMPRESTIMO",
+    `Livro.........: ${d.livroTitulo}`,
+    `Exemplar......: ${d.codigoBarras}`,
+    `Dias de atraso: ${d.diasAtraso} dia(s)`,
+    "------------------------------------------------------------",
+    "DADOS FINANCEIROS",
+    `Modalidade....: ${d.modalidade}`,
+    `Valor Pago....: ${d.valorPago}`,
+    "Status........: PAGA / QUITADA",
+    "------------------------------------------------------------",
+    `Responsavel...: ${d.operador}`,
+    "============================================================"
+  ].join("\r\n");
 
-  document.getElementById("kpi-livros").textContent = listaLivros.length;
-  document.getElementById("kpi-disponiveis").textContent = totalDisponiveis;
-  document.getElementById("kpi-ativos").textContent = listaAtivos.length;
-  document.getElementById("kpi-atrasados").textContent = atrasadosEmAberto.length;
-  document.getElementById("kpi-multas").textContent = formatarMoeda(totalConsolidado + totalEstimado);
-
-  // Alertas com duas etiquetas por item
-  const boxAlertas = document.getElementById("alertas-lista");
-  const alertasHtml = [];
-
-  multasPendentesDevolvidos.forEach(m => {
-    const aluno = m.emprestimo?.aluno?.nome || "Aluno";
-    const titulo = m.emprestimo?.exemplar?.livro?.titulo || "Livro";
-    alertasHtml.push(`
-      <div class="alert-item" style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #eee">
-        <div style="margin-bottom:4px">
-          <span class="b g">DEVOLVIDO</span>
-          <span class="b r">ATRASADO</span>
-        </div>
-        <div><b>${esc(aluno)}</b> — ${esc(titulo)} (${m.diasAtraso} dia(s) | Multa: <b>${formatarMoeda(m.valor)}</b>)</div>
-      </div>
-    `);
-  });
-
-  atrasadosEmAberto.forEach(item => {
-    const aluno = item.emprestimo?.aluno?.nome || "Aluno";
-    const titulo = item.emprestimo?.exemplar?.livro?.titulo || "Livro";
-    alertasHtml.push(`
-      <div class="alert-item" style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #eee">
-        <div style="margin-bottom:4px">
-          <span class="b r">ATRASADO</span>
-          <span class="b">EM ABERTO</span>
-        </div>
-        <div><b>${esc(aluno)}</b> — ${esc(titulo)} (${item.diasAtraso} dia(s) | Prevista: <b>${formatarMoeda(item.valorEstimado)}</b>)</div>
-      </div>
-    `);
-  });
-
-  boxAlertas.innerHTML = alertasHtml.length > 0
-    ? alertasHtml.join("")
-    : '<p class="mu">Nenhum alerta de atraso ou multa pendente no momento.</p>';
+  const blob = new Blob([conteudo], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `comprovante-pagamento-${d.pagamentoId}.txt`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 // ---------- Reservas (Admin / Bibliotecário) ----------
@@ -1096,60 +1301,98 @@ async function expirarReservasVencidas() {
   }
 }
 
-// ---------- Relatórios Gerenciais (UC14 / RN14 - exclusivo ADMINISTRADOR) ----------
+// ---------- Relatórios Gerenciais (UC14 / RN14 - exclusivo ADMINISTRADOR + TXT) ----------
 
 async function carregarRelatorios() {
-  const [atrasos, alunos] = await Promise.all([
-    apiFetch("api/emprestimos/atrasos"),
-    apiFetch("api/auth/alunos")
-  ]);
+  limparFeedback();
+  try {
+    const [atrasos, alunos] = await Promise.all([
+      apiFetch("api/emprestimos/atrasos"),
+      apiFetch("api/auth/alunos")
+    ]);
 
-  cacheRelatorioAtrasos = atrasos || [];
-  const selectAluno = document.getElementById("ra");
-  selectAluno.innerHTML = ['<option value="">Todos</option>']
-    .concat((alunos || []).map(a => `<option value="${a.id}">${esc(a.nome)} (${esc(a.matricula)})</option>`))
-    .join("");
+    cacheRelatorioAtrasos = atrasos || [];
+    const selectAluno = document.getElementById("ra");
+    if (selectAluno) {
+      const selecionado = selectAluno.value;
+      selectAluno.innerHTML = ['<option value="">Todos</option>']
+        .concat((alunos || []).map(a => `<option value="${a.id}">${esc(a.nome)} (${esc(a.matricula)})</option>`))
+        .join("");
+      selectAluno.value = selecionado;
+    }
 
-  renderizarRelatorio(cacheRelatorioAtrasos);
+    await aplicarFiltrosRelatorio(false, false);
+  } catch (err) {
+    exibirFeedback(err.message, "error");
+  }
 }
 
-function aplicarFiltrosRelatorio() {
+async function aplicarFiltrosRelatorio(recarregar = true, notificar = true) {
+  limparFeedback();
   const de = document.getElementById("rd").value;
   const ate = document.getElementById("re").value;
   const alunoId = document.getElementById("ra").value;
 
-  const filtrados = cacheRelatorioAtrasos.filter(e => {
-    if (alunoId && (!e.aluno || String(e.aluno.id) !== alunoId)) return false;
-    if (de && e.dataPrevista && e.dataPrevista < de) return false;
-    if (ate && e.dataPrevista && e.dataPrevista > ate) return false;
-    return true;
-  });
+  if (de && ate && de > ate) {
+    exibirFeedback("A data inicial ('De') não pode ser maior que a data final ('Até').", "error");
+    return;
+  }
 
-  renderizarRelatorio(filtrados);
+  try {
+    if (recarregar || !Array.isArray(cacheRelatorioAtrasos)) {
+      const atrasos = await apiFetch("api/emprestimos/atrasos");
+      cacheRelatorioAtrasos = atrasos || [];
+    }
+
+    const filtrados = cacheRelatorioAtrasos.filter(e => {
+      const prevIso = normalizarDataIso(e.dataPrevista);
+      if (alunoId && (!e.aluno || String(e.aluno.id) !== alunoId)) return false;
+      if (de && prevIso && prevIso < de) return false;
+      if (ate && prevIso && prevIso > ate) return false;
+      return true;
+    });
+
+    ultimoRelatorioFiltrado = filtrados;
+    renderizarRelatorio(filtrados);
+
+    if (notificar) {
+      exibirFeedback(
+        `Relatório gerado com sucesso: ${filtrados.length} empréstimo(s) atrasado(s) encontrado(s).`,
+        "success"
+      );
+    }
+  } catch (err) {
+    exibirFeedback(err.message, "error");
+  }
 }
 
 function limparFiltrosRelatorio() {
   document.getElementById("rd").value = "";
   document.getElementById("re").value = "";
   document.getElementById("ra").value = "";
-  renderizarRelatorio(cacheRelatorioAtrasos);
+  aplicarFiltrosRelatorio(true, true);
 }
 
 function renderizarRelatorio(lista) {
-  const hoje = hojeIso();
+  const hoje = normalizarDataIso(hojeIso());
   const msPorDia = 24 * 60 * 60 * 1000;
-  const dtHoje = new Date(`${hoje}T00:00:00`);
+  const [ah, mh, dh] = hoje.split("-").map(Number);
+  const dtHoje = Date.UTC(ah, mh - 1, dh);
 
   let maiorAtraso = 0;
   const alunosUnicos = new Set();
 
   const tbody = document.querySelector("#tr1 tbody");
   if (!lista || lista.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" class="mu">Nenhum empréstimo atrasado encontrado.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="mu">Nenhum empréstimo atrasado encontrado para os filtros informados.</td></tr>';
   } else {
     tbody.innerHTML = lista.map(e => {
-      const dtPrev = e.dataPrevista ? new Date(`${e.dataPrevista}T00:00:00`) : dtHoje;
-      const dias = Math.max(0, Math.floor((dtHoje - dtPrev) / msPorDia));
+      const prevIso = normalizarDataIso(e.dataPrevista);
+      let dias = 0;
+      if (prevIso) {
+        const [ap, mp, dp] = prevIso.split("-").map(Number);
+        dias = Math.max(0, Math.floor((dtHoje - Date.UTC(ap, mp - 1, dp)) / msPorDia));
+      }
       if (dias > maiorAtraso) maiorAtraso = dias;
       if (e.aluno) alunosUnicos.add(e.aluno.id);
 
@@ -1159,7 +1402,7 @@ function renderizarRelatorio(lista) {
           <td>${esc(e.aluno ? e.aluno.nome : "—")}</td>
           <td>${esc(e.aluno ? e.aluno.matricula : "—")}</td>
           <td>${esc(titulo)}</td>
-          <td>${formatarDataBr(e.dataPrevista)}</td>
+          <td>${formatarDataBr(prevIso)}</td>
           <td><span class="b r">${dias} dia(s)</span></td>
         </tr>`;
     }).join("");
@@ -1170,7 +1413,52 @@ function renderizarRelatorio(lista) {
   document.getElementById("kpi-rel-maior").textContent = `${maiorAtraso} dia(s)`;
 }
 
-// ---------- Área do Aluno (UC2, UC3, UC4, UC16) ----------
+function baixarRelatorioAtrasosTxt() {
+  if (!ultimoRelatorioFiltrado || ultimoRelatorioFiltrado.length === 0) {
+    exibirFeedback("Não há registros no relatório atual para exportar.", "error");
+    return;
+  }
+
+  const hoje = normalizarDataIso(hojeIso());
+  const msPorDia = 24 * 60 * 60 * 1000;
+  const [ah, mh, dh] = hoje.split("-").map(Number);
+  const dtHoje = Date.UTC(ah, mh - 1, dh);
+
+  const linhas = [
+    "======================================================================",
+    "           UNIBIBLIO - RELATORIO GERENCIAL DE ATRASOS (RN14)          ",
+    "======================================================================",
+    `Emissao.......: ${formatarDataBr(hoje)} as ${new Date().toLocaleTimeString("pt-BR")}`,
+    `Total.........: ${ultimoRelatorioFiltrado.length} emprestimo(s) em atraso`,
+    "----------------------------------------------------------------------"
+  ];
+
+  ultimoRelatorioFiltrado.forEach((e, idx) => {
+    const prevIso = normalizarDataIso(e.dataPrevista);
+    const [ap, mp, dp] = prevIso.split("-").map(Number);
+    const dias = Math.max(0, Math.floor((dtHoje - Date.UTC(ap, mp - 1, dp)) / msPorDia));
+    const multaEst = formatarMoeda(dias * VALOR_DIARIO_MULTA);
+
+    linhas.push(
+      `${idx + 1}. Aluno....: ${e.aluno?.nome || "—"} (Mat.: ${e.aluno?.matricula || "—"})`,
+      `   Livro....: ${e.exemplar?.livro?.titulo || "—"} [${e.exemplar?.codigoBarras || "—"}]`,
+      `   Prevista.: ${formatarDataBr(prevIso)} | Atraso: ${dias} dia(s) | Multa est.: ${multaEst}`,
+      "----------------------------------------------------------------------"
+    );
+  });
+
+  const blob = new Blob([linhas.join("\r\n")], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `relatorio-atrasos-${hoje}.txt`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// ---------- Área do Aluno e Histórico Exclusivo (UC2, UC3, UC4, UC16) ----------
 
 async function carregarMinhaArea() {
   const [ativos, historico, livros, resumoDisp, reservas, multas] = await Promise.all([
@@ -1202,9 +1490,10 @@ async function carregarMinhaArea() {
   if (!ativos || ativos.length === 0) {
     tbAtivos.innerHTML = '<tr><td colspan="4" class="mu">Nenhum empréstimo ativo.</td></tr>';
   } else {
-    const hoje = hojeIso();
+    const hoje = normalizarDataIso(hojeIso());
     tbAtivos.innerHTML = ativos.map(e => {
-      const atrasado = e.dataPrevista && e.dataPrevista < hoje;
+      const prevIso = normalizarDataIso(e.dataPrevista);
+      const atrasado = prevIso && prevIso < hoje;
       const titulo = (e.exemplar && e.exemplar.livro) ? e.exemplar.livro.titulo : "—";
       const codigo = e.exemplar ? e.exemplar.codigoBarras : "—";
       return `
@@ -1262,6 +1551,94 @@ async function carregarMinhaArea() {
         <span class="mu">(Expira em ${formatarDataBr(r.dataExpiracao)})</span>
       </div>`).join("");
   }
+}
+
+async function carregarHistoricoAluno() {
+  const [historico, multas] = await Promise.all([
+    apiFetch("api/emprestimos/historico"),
+    apiFetch("api/multas")
+  ]);
+
+  cacheHistoricoAlunoProprio = historico || [];
+
+  const elTotal = document.getElementById("ha-total");
+  const elAtivos = document.getElementById("ha-ativos");
+  const elPrazo = document.getElementById("ha-prazo");
+  const elAtraso = document.getElementById("ha-atraso");
+
+  if (elTotal) elTotal.textContent = cacheHistoricoAlunoProprio.length;
+  if (elAtivos) elAtivos.textContent = cacheHistoricoAlunoProprio.filter(e => e.status === "ATIVO").length;
+  if (elPrazo) elPrazo.textContent = cacheHistoricoAlunoProprio.filter(e => e.status === "DEVOLVIDO_NO_PRAZO").length;
+  if (elAtraso) elAtraso.textContent = cacheHistoricoAlunoProprio.filter(e => e.status === "DEVOLVIDO_COM_ATRASO").length;
+
+  renderizarTabelaHistoricoProprio(cacheHistoricoAlunoProprio);
+
+  const tbodyMultas = document.querySelector("#thm tbody");
+  if (tbodyMultas) {
+    const listaMultas = multas || [];
+    if (listaMultas.length === 0) {
+      tbodyMultas.innerHTML = '<tr><td colspan="4" class="mu">Nenhuma multa registrada no seu histórico.</td></tr>';
+    } else {
+      tbodyMultas.innerHTML = listaMultas.map(m => {
+        const titulo = m.emprestimo?.exemplar?.livro?.titulo || "—";
+        return `
+          <tr>
+            <td>${esc(titulo)}</td>
+            <td>${m.diasAtraso} dia(s)</td>
+            <td>${formatarMoeda(m.valor)}</td>
+            <td>${badgeStatus(m.status)}</td>
+          </tr>`;
+      }).join("");
+    }
+  }
+}
+
+function renderizarTabelaHistoricoProprio(lista) {
+  const tbody = document.querySelector("#tha tbody");
+  if (!tbody) return;
+
+  if (!lista || lista.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="mu">Nenhum empréstimo registrado no seu histórico.</td></tr>';
+    return;
+  }
+
+  const hoje = normalizarDataIso(hojeIso());
+  tbody.innerHTML = lista.map(e => {
+    const livro = e.exemplar?.livro;
+    const titulo = livro ? `${esc(livro.titulo)} <small class="mu">(${esc(livro.autorPrincipal || "")})</small>` : "—";
+    const codigo = e.exemplar?.codigoBarras || "—";
+    const prevIso = normalizarDataIso(e.dataPrevista);
+    const atrasadoAtivo = e.status === "ATIVO" && prevIso && prevIso < hoje;
+    const situacao = atrasadoAtivo
+      ? '<span class="b r">Atrasado (Em aberto)</span>'
+      : badgeStatus(e.status);
+
+    return `
+      <tr>
+        <td>${titulo}</td>
+        <td>${esc(codigo)}</td>
+        <td>${formatarDataBr(e.dataInicio)}</td>
+        <td>${formatarDataBr(e.dataPrevista)}</td>
+        <td>${e.dataDevolucao ? formatarDataBr(e.dataDevolucao) : '<span class="mu">Em aberto</span>'}</td>
+        <td>${situacao}</td>
+      </tr>`;
+  }).join("");
+}
+
+function filtrarHistoricoAluno() {
+  const termo = (document.getElementById("ha-busca")?.value || "").toLowerCase().trim();
+  const status = document.getElementById("ha-status")?.value || "TODOS";
+
+  const filtrados = cacheHistoricoAlunoProprio.filter(e => {
+    if (status !== "TODOS" && e.status !== status) return false;
+    if (!termo) return true;
+    const titulo = (e.exemplar?.livro?.titulo || "").toLowerCase();
+    const autor = (e.exemplar?.livro?.autorPrincipal || "").toLowerCase();
+    const codigo = (e.exemplar?.codigoBarras || "").toLowerCase();
+    return titulo.includes(termo) || autor.includes(termo) || codigo.includes(termo);
+  });
+
+  renderizarTabelaHistoricoProprio(filtrados);
 }
 
 async function reservarLivroAluno(livroId) {
