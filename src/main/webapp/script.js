@@ -303,43 +303,78 @@ async function sair(event) {
 // ---------- Início (Dashboard) ----------
 
 async function carregarInicio() {
-  const [livros, resumoDisp, ativos, multas] = await Promise.all([
+  const [livros, ativos, multas] = await Promise.all([
     apiFetch("api/livros"),
-    apiFetch("api/exemplares/resumo"),
     apiFetch("api/emprestimos/ativos"),
     apiFetch("api/multas")
   ]);
 
-  let atrasados = [];
-  if (usuarioAtual.perfil === "ADMINISTRADOR") {
-    atrasados = await apiFetch("api/emprestimos/atrasos");
-  } else {
-    const hoje = hojeIso();
-    atrasados = ativos.filter(e => e.dataPrevista && e.dataPrevista < hoje);
-  }
+  const hoje = hojeIso();
+  const listaLivros = livros || [];
+  const listaAtivos = ativos || [];
+  const listaMultas = multas || [];
 
-  const totalDisponiveis = Object.values(resumoDisp || {}).reduce((acc, n) => acc + Number(n || 0), 0);
-  const multasPendentes = (multas || []).filter(m => m.status === "PENDENTE");
-  const totalMultasPendentes = multasPendentes.reduce((acc, m) => acc + Number(m.valor || 0), 0);
+  // 1. Empréstimos ainda ATIVOS e vencidos (não devolvidos)
+  const atrasadosEmAberto = listaAtivos
+    .filter(e => e.dataPrevista && e.dataPrevista < hoje)
+    .map(e => {
+      const dias = calcularDiasAtraso(e.dataPrevista, hoje);
+      return {
+        emprestimo: e,
+        diasAtraso: dias,
+        valorEstimado: dias * VALOR_DIARIO_MULTA
+      };
+    });
 
-  document.getElementById("kpi-livros").textContent = livros.length;
-  document.getElementById("kpi-disponiveis").textContent = totalDisponiveis;
-  document.getElementById("kpi-ativos").textContent = ativos.length;
-  document.getElementById("kpi-atrasados").textContent = atrasados.length;
-  document.getElementById("kpi-multas").textContent = formatarMoeda(totalMultasPendentes);
+  // 2. Multas já registradas de livros DEVOLVIDOS com atraso e ainda não pagas
+  const multasPendentesDevolvidos = listaMultas.filter(m => m.status === "PENDENTE");
 
-  const listaAlertas = document.getElementById("alertas-lista");
-  const itens = [];
-  if (atrasados.length > 0) {
-    itens.push(`<div class="al"><b>${atrasados.length}</b> empréstimo(s) com devolução expirada.</div>`);
-  }
-  if (multasPendentes.length > 0) {
-    itens.push(`<div class="al"><b>${multasPendentes.length}</b> multa(s) pendente(s) totalizando ${formatarMoeda(totalMultasPendentes)}.</div>`);
-  }
-  if (itens.length === 0) {
-    itens.push('<p class="mu">Nenhuma pendência crítica no momento.</p>');
-  }
-  listaAlertas.innerHTML = itens.join("");
+  // Soma total para o KPI (consolidadas + estimadas)
+  const totalConsolidado = multasPendentesDevolvidos.reduce((acc, m) => acc + Number(m.valor || 0), 0);
+  const totalEstimado = atrasadosEmAberto.reduce((acc, item) => acc + item.valorEstimado, 0);
+
+  document.getElementById("kpi-livros").textContent = listaLivros.length;
+  document.getElementById("kpi-ativos").textContent = listaAtivos.length;
+  document.getElementById("kpi-atrasados").textContent = atrasadosEmAberto.length;
+  document.getElementById("kpi-multas").textContent = formatarMoeda(totalConsolidado + totalEstimado);
+
+  // Renderização dos alertas com 2 etiquetas por item
+  const boxAlertas = document.getElementById("alertas-lista");
+  const alertasHtml = [];
+
+  // Alertas de livros já devolvidos que deixaram multa pendente
+  multasPendentesDevolvidos.forEach(m => {
+    const aluno = m.emprestimo?.aluno?.nome || "Aluno";
+    const titulo = m.emprestimo?.exemplar?.livro?.titulo || "Livro";
+    alertasHtml.push(`
+      <div class="alert-item" style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #eee">
+        <div style="margin-bottom:4px">
+          <span class="b g">DEVOLVIDO</span>
+          <span class="b r">ATRASADO</span>
+        </div>
+        <div><b>${esc(aluno)}</b> — ${esc(titulo)} (${m.diasAtraso} dia(s) | Multa: <b>${formatarMoeda(m.valor)}</b>)</div>
+      </div>
+    `);
+  });
+
+  // Alertas de livros ainda não devolvidos (ativos e vencidos)
+  atrasadosEmAberto.forEach(item => {
+    const aluno = item.emprestimo?.aluno?.nome || "Aluno";
+    const titulo = item.emprestimo?.exemplar?.livro?.titulo || "Livro";
+    alertasHtml.push(`
+      <div class="alert-item" style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #eee">
+        <div style="margin-bottom:4px">
+          <span class="b r">ATRASADO</span>
+          <span class="b">EM ABERTO</span>
+        </div>
+        <div><b>${esc(aluno)}</b> — ${esc(titulo)} (${item.diasAtraso} dia(s) | Estimada: <b>${formatarMoeda(item.valorEstimado)}</b>)</div>
+      </div>
+    `);
+  });
+
+  boxAlertas.innerHTML = alertasHtml.length > 0
+    ? alertasHtml.join("")
+    : '<p class="mu">Nenhum alerta de atraso ou multa pendente no momento.</p>';
 }
 
 // ---------- Alunos (UC1e1 / RN02 / RN07) ----------
@@ -768,46 +803,96 @@ async function imprimirComprovantePdf() {
 
 // ---------- Multas e Pagamentos (UC12 / RN11 / RN12) ----------
 
+const VALOR_DIARIO_MULTA = 2.00;
+let filtroAtualMultas = "TODAS";
+
+function normalizarDataIso(valor) {
+  if (!valor) return "";
+  if (Array.isArray(valor) && valor.length >= 3) {
+    const [ano, mes, dia] = valor;
+    return `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+  }
+  return String(valor).trim().slice(0, 10);
+}
+
+function calcularDiasAtraso(dataPrevista, hojeStr) {
+  const prevIso = normalizarDataIso(dataPrevista);
+  const hojeNormalizado = normalizarDataIso(hojeStr);
+  if (!prevIso || !hojeNormalizado || prevIso >= hojeNormalizado) return 0;
+
+  const [a1, m1, d1] = prevIso.split("-").map(Number);
+  const [a2, m2, d2] = hojeNormalizado.split("-").map(Number);
+  const dtPrev = Date.UTC(a1, m1 - 1, d1);
+  const dtHoje = Date.UTC(a2, m2 - 1, d2);
+  return Math.max(0, Math.floor((dtHoje - dtPrev) / (1000 * 60 * 60 * 24)));
+}
+
 async function carregarMultas() {
-  const [multas, pagamentos] = await Promise.all([
+  const [multas, pagamentos, ativos] = await Promise.all([
     apiFetch("api/multas"),
-    apiFetch("api/multas/pagamentos")
+    apiFetch("api/multas/pagamentos"),
+    apiFetch("api/emprestimos/ativos")
   ]);
 
+  const hoje = normalizarDataIso(hojeIso());
   cacheMultas = multas || [];
-  const tbodyMultas = document.querySelector("#tm tbody");
-  if (cacheMultas.length === 0) {
-    tbodyMultas.innerHTML = '<tr><td colspan="6" class="mu">Nenhuma multa registrada.</td></tr>';
-  } else {
-    tbodyMultas.innerHTML = cacheMultas.map(m => {
-      const alunoNome = (m.emprestimo && m.emprestimo.aluno) ? m.emprestimo.aluno.nome : "—";
-      const titulo = (m.emprestimo && m.emprestimo.exemplar && m.emprestimo.exemplar.livro)
-        ? m.emprestimo.exemplar.livro.titulo
-        : "—";
-      const acao = m.status === "PENDENTE"
-        ? `<button class="btn sm" type="button" onclick="selecionarMulta(${m.id})">Selecionar</button>`
-        : '<span class="mu">Quitada</span>';
+
+  // Multas consolidadas no banco (PENDENTE ou PAGA)
+  const linhasReais = cacheMultas.map(m => {
+    const alunoNome = m.emprestimo?.aluno?.nome || "—";
+    const titulo = m.emprestimo?.exemplar?.livro?.titulo || "—";
+    const acao = m.status === "PENDENTE"
+      ? `<button class="btn sm" type="button" onclick="selecionarMulta(${m.id})">Selecionar</button>`
+      : '<span class="mu">Quitada</span>';
+
+    return `
+      <tr data-status="${esc(m.status)}">
+        <td>${esc(alunoNome)}</td>
+        <td>${esc(titulo)}</td>
+        <td>${m.diasAtraso}</td>
+        <td>${formatarMoeda(m.valor)}</td>
+        <td>${badgeStatus(m.status)} <span class="b g">DEVOLVIDO</span></td>
+        <td class="ac">${acao}</td>
+      </tr>`;
+  });
+
+  // Multas estimadas de empréstimos ATIVOS vencidos (ESTIMADA)
+  const linhasEstimadas = (ativos || [])
+    .filter(e => {
+      const prev = normalizarDataIso(e.dataPrevista);
+      return prev && prev < hoje;
+    })
+    .map(e => {
+      const dias = calcularDiasAtraso(e.dataPrevista, hoje);
+      const valorEstimado = dias * VALOR_DIARIO_MULTA;
+      const alunoNome = e.aluno?.nome || "—";
+      const titulo = e.exemplar?.livro?.titulo || "—";
 
       return `
-        <tr data-status="${esc(m.status)}">
+        <tr data-status="ESTIMADA">
           <td>${esc(alunoNome)}</td>
           <td>${esc(titulo)}</td>
-          <td>${m.diasAtraso}</td>
-          <td>${formatarMoeda(m.valor)}</td>
-          <td>${badgeStatus(m.status)}</td>
-          <td class="ac">${acao}</td>
+          <td>${dias}</td>
+          <td>${formatarMoeda(valorEstimado)} <small class="mu">(estimada)</small></td>
+          <td><span class="b r">ATRASADO</span> <span class="b">NÃO DEVOLVIDO</span></td>
+          <td class="ac"><a class="btn s sm" href="devolucoes.html">Devolver</a></td>
         </tr>`;
-    }).join("");
-  }
+    });
+
+  const todasLinhas = [...linhasEstimadas, ...linhasReais];
+  const tbodyMultas = document.querySelector("#tm tbody");
+  tbodyMultas.innerHTML = todasLinhas.length === 0
+    ? '<tr><td colspan="6" class="mu">Nenhuma multa registrada ou estimada.</td></tr>'
+    : todasLinhas.join("");
+
+  filtrarMultas(filtroAtualMultas);
 
   const tbodyPag = document.querySelector("#th tbody");
   if (!pagamentos || pagamentos.length === 0) {
     tbodyPag.innerHTML = '<tr><td colspan="4" class="mu">Nenhum pagamento registrado.</td></tr>';
   } else {
     tbodyPag.innerHTML = pagamentos.map(p => {
-      const alunoNome = (p.multa && p.multa.emprestimo && p.multa.emprestimo.aluno)
-        ? p.multa.emprestimo.aluno.nome
-        : "—";
+      const alunoNome = p.multa?.emprestimo?.aluno?.nome || "—";
       return `
         <tr>
           <td>${formatarDataBr(p.dataPagamento)}</td>
@@ -817,6 +902,18 @@ async function carregarMultas() {
         </tr>`;
     }).join("");
   }
+}
+
+function filtrarMultas(status) {
+  filtroAtualMultas = status;
+  const linhas = document.querySelectorAll("#tm tbody tr[data-status]");
+  linhas.forEach(linha => {
+    const st = linha.getAttribute("data-status");
+    linha.style.display = (status === "TODAS" || st === status) ? "" : "none";
+  });
+  document.querySelectorAll("#filtros button").forEach(btn => {
+    btn.className = btn.getAttribute("data-f") === status ? "btn" : "btn s";
+  });
 }
 
 function selecionarMulta(multaId) {
@@ -858,25 +955,91 @@ async function registrarPagamento(event) {
   }
 }
 
-function filtrarMultas(status) {
-  const linhas = document.querySelectorAll("#tm tbody tr[data-status]");
-  linhas.forEach(linha => {
-    const st = linha.getAttribute("data-status");
-    linha.style.display = (status === "TODAS" || st === status) ? "" : "none";
-  });
-  document.querySelectorAll("#filtros button").forEach(btn => {
-    btn.className = btn.getAttribute("data-f") === status ? "btn" : "btn s";
-  });
-}
+// Renomeie abaixo para o nome exato que seu DOMContentLoaded chama em data-page="inicio"
+async function carregarInicio() {
+  const [livros, ativos, multas] = await Promise.all([
+    apiFetch("api/livros"),
+    apiFetch("api/emprestimos/ativos"),
+    apiFetch("api/multas")
+  ]);
 
-const VALOR_DIARIO_MULTA = 2.00; // RN11: R$ 2,00 por dia de atraso
+  const hoje = normalizarDataIso(hojeIso());
+  const listaLivros = livros || [];
+  const listaAtivos = ativos || [];
+  const listaMultas = multas || [];
 
-function calcularDiasAtraso(dataPrevistaIso, hojeIsoStr) {
-  if (!dataPrevistaIso || dataPrevistaIso >= hojeIsoStr) return 0;
-  const dtPrevista = new Date(`${dataPrevistaIso}T00:00:00`);
-  const dtHoje = new Date(`${hojeIsoStr}T00:00:00`);
-  const diffMs = dtHoje - dtPrevista;
-  return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
+  // 1. Empréstimos ATIVOS com dataPrevista vencida (multa prevista)
+  const atrasadosEmAberto = listaAtivos
+    .filter(e => {
+      const prev = normalizarDataIso(e.dataPrevista);
+      return prev && prev < hoje;
+    })
+    .map(e => {
+      const dias = calcularDiasAtraso(e.dataPrevista, hoje);
+      return {
+        emprestimo: e,
+        diasAtraso: dias,
+        valorEstimado: dias * VALOR_DIARIO_MULTA
+      };
+    });
+
+  // 2. Multas já geradas de livros DEVOLVIDOS com atraso e ainda não quitadas
+  const multasPendentesDevolvidos = listaMultas.filter(m => m.status === "PENDENTE");
+
+  // Soma multas consolidadas + multas previstas
+  const totalConsolidado = multasPendentesDevolvidos.reduce((acc, m) => acc + Number(m.valor || 0), 0);
+  const totalEstimado = atrasadosEmAberto.reduce((acc, item) => acc + item.valorEstimado, 0);
+
+  const totalDisponiveis = listaLivros.reduce((acc, l) => {
+    if (typeof l.exemplaresDisponiveis === "number") return acc + l.exemplaresDisponiveis;
+    if (typeof l.quantidadeDisponivel === "number") return acc + l.quantidadeDisponivel;
+    if (Array.isArray(l.exemplares)) {
+      return acc + l.exemplares.filter(ex => ex.status === "DISPONIVEL").length;
+    }
+    return acc;
+  }, 0);
+
+  document.getElementById("kpi-livros").textContent = listaLivros.length;
+  document.getElementById("kpi-disponiveis").textContent = totalDisponiveis;
+  document.getElementById("kpi-ativos").textContent = listaAtivos.length;
+  document.getElementById("kpi-atrasados").textContent = atrasadosEmAberto.length;
+  document.getElementById("kpi-multas").textContent = formatarMoeda(totalConsolidado + totalEstimado);
+
+  // Alertas com duas etiquetas por item
+  const boxAlertas = document.getElementById("alertas-lista");
+  const alertasHtml = [];
+
+  multasPendentesDevolvidos.forEach(m => {
+    const aluno = m.emprestimo?.aluno?.nome || "Aluno";
+    const titulo = m.emprestimo?.exemplar?.livro?.titulo || "Livro";
+    alertasHtml.push(`
+      <div class="alert-item" style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #eee">
+        <div style="margin-bottom:4px">
+          <span class="b g">DEVOLVIDO</span>
+          <span class="b r">ATRASADO</span>
+        </div>
+        <div><b>${esc(aluno)}</b> — ${esc(titulo)} (${m.diasAtraso} dia(s) | Multa: <b>${formatarMoeda(m.valor)}</b>)</div>
+      </div>
+    `);
+  });
+
+  atrasadosEmAberto.forEach(item => {
+    const aluno = item.emprestimo?.aluno?.nome || "Aluno";
+    const titulo = item.emprestimo?.exemplar?.livro?.titulo || "Livro";
+    alertasHtml.push(`
+      <div class="alert-item" style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #eee">
+        <div style="margin-bottom:4px">
+          <span class="b r">ATRASADO</span>
+          <span class="b">EM ABERTO</span>
+        </div>
+        <div><b>${esc(aluno)}</b> — ${esc(titulo)} (${item.diasAtraso} dia(s) | Prevista: <b>${formatarMoeda(item.valorEstimado)}</b>)</div>
+      </div>
+    `);
+  });
+
+  boxAlertas.innerHTML = alertasHtml.length > 0
+    ? alertasHtml.join("")
+    : '<p class="mu">Nenhum alerta de atraso ou multa pendente no momento.</p>';
 }
 
 // ---------- Reservas (Admin / Bibliotecário) ----------

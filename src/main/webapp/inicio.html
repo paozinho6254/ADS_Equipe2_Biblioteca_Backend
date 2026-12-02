@@ -52,5 +52,115 @@
   </main>
 </div>
 <script src="script.js"></script>
+<script>
+(function () {
+  const VALOR_DIARIO = 2.00; // RN11: R$ 2,00 por dia de atraso
+
+  function normalizarData(valor) {
+    if (!valor) return "";
+    if (Array.isArray(valor) && valor.length >= 3) {
+      const [ano, mes, dia] = valor;
+      return `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+    }
+    return String(valor).trim().slice(0, 10);
+  }
+
+  function diasDeAtraso(dataPrevista, hojeStr) {
+    const prevIso = normalizarData(dataPrevista);
+    const hojeIsoNorm = normalizarData(hojeStr);
+    if (!prevIso || !hojeIsoNorm || prevIso >= hojeIsoNorm) return 0;
+
+    const [a1, m1, d1] = prevIso.split("-").map(Number);
+    const [a2, m2, d2] = hojeIsoNorm.split("-").map(Number);
+    const diffMs = Date.UTC(a2, m2 - 1, d2) - Date.UTC(a1, m1 - 1, d1);
+    return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
+  }
+
+  async function atualizarMultasEAlertasInicio() {
+    try {
+      const [ativos, multas] = await Promise.all([
+        apiFetch("api/emprestimos/ativos"),
+        apiFetch("api/multas")
+      ]);
+
+      const hoje = normalizarData(hojeIso());
+
+      // 1. Empréstimos ATIVOS vencidos (ainda não devolvidos -> multa prevista)
+      const atrasadosEmAberto = (ativos || [])
+        .filter(e => {
+          const prev = normalizarData(e.dataPrevista);
+          return prev && prev < hoje;
+        })
+        .map(e => {
+          const dias = diasDeAtraso(e.dataPrevista, hoje);
+          return {
+            emprestimo: e,
+            diasAtraso: dias,
+            valorEstimado: dias * VALOR_DIARIO
+          };
+        });
+
+      // 2. Multas já registradas no banco (livros já devolvidos com atraso)
+      const multasPendentes = (multas || []).filter(m => m.status === "PENDENTE");
+
+      // Soma o total consolidado + total previsto
+      const totalConsolidado = multasPendentes.reduce((acc, m) => acc + Number(m.valor || 0), 0);
+      const totalPrevisto = atrasadosEmAberto.reduce((acc, item) => acc + item.valorEstimado, 0);
+
+      const elAtrasados = document.getElementById("kpi-atrasados");
+      const elMultas = document.getElementById("kpi-multas");
+      if (elAtrasados) elAtrasados.textContent = atrasadosEmAberto.length;
+      if (elMultas) elMultas.textContent = formatarMoeda(totalConsolidado + totalPrevisto);
+
+      // Renderiza os alertas com 2 etiquetas por item
+      const boxAlertas = document.getElementById("alertas-lista");
+      if (!boxAlertas) return;
+
+      const alertasHtml = [];
+
+      // Livros devolvidos com atraso e multa pendente
+      multasPendentes.forEach(m => {
+        const aluno = m.emprestimo?.aluno?.nome || "Aluno";
+        const titulo = m.emprestimo?.exemplar?.livro?.titulo || "Livro";
+        alertasHtml.push(`
+          <div style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #eee">
+            <div style="margin-bottom:4px">
+              <span class="b g">DEVOLVIDO</span>
+              <span class="b r">ATRASADO</span>
+            </div>
+            <div><b>${esc(aluno)}</b> — ${esc(titulo)} (${m.diasAtraso} dia(s) | Multa: <b>${formatarMoeda(m.valor)}</b>)</div>
+          </div>
+        `);
+      });
+
+      // Livros ainda não devolvidos e com data prevista vencida
+      atrasadosEmAberto.forEach(item => {
+        const aluno = item.emprestimo?.aluno?.nome || "Aluno";
+        const titulo = item.emprestimo?.exemplar?.livro?.titulo || "Livro";
+        alertasHtml.push(`
+          <div style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #eee">
+            <div style="margin-bottom:4px">
+              <span class="b r">ATRASADO</span>
+              <span class="b">EM ABERTO</span>
+            </div>
+            <div><b>${esc(aluno)}</b> — ${esc(titulo)} (${item.diasAtraso} dia(s) | Prevista: <b>${formatarMoeda(item.valorEstimado)}</b>)</div>
+          </div>
+        `);
+      });
+
+      boxAlertas.innerHTML = alertasHtml.length > 0
+        ? alertasHtml.join("")
+        : '<p class="mu">Nenhum alerta de atraso ou multa pendente no momento.</p>';
+    } catch (err) {
+      console.error("Erro ao atualizar multas previstas no início:", err);
+    }
+  }
+
+  // Executa logo após o carregamento inicial do script.js concluir
+  window.addEventListener("load", () => {
+    setTimeout(atualizarMultasEAlertasInicio, 300);
+  });
+})();
+</script>
 </body>
 </html>
