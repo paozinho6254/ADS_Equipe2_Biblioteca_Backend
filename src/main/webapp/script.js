@@ -255,6 +255,7 @@ function alternarCadastroAluno(event) {
   }
 }
 
+/** Peter, para fins didáticos, vamos deixar este trecho documentado para que o aluno não se cadastre.
 async function cadastrarAlunoPublico(event) {
   event.preventDefault();
   limparFeedback();
@@ -266,7 +267,7 @@ async function cadastrarAlunoPublico(event) {
         email: document.getElementById("cad-email").value.trim(),
         senha: document.getElementById("cad-senha").value,
         perfil: "ALUNO",
-        matricula: document.getElementById("cad-matricula").value.trim(),
+        matricula: document.getElementById("fm").value.trim(),
         curso: document.getElementById("cad-curso").value.trim(),
         endereco: document.getElementById("cad-endereco").value.trim()
       }
@@ -278,6 +279,7 @@ async function cadastrarAlunoPublico(event) {
     exibirFeedback(err.message, "error");
   }
 }
+ */
 
 function solicitarRecuperacao() {
   const email = document.getElementById("fu").value.trim();
@@ -420,6 +422,21 @@ async function cadastrarAluno(event) {
     await carregarAlunos();
   } catch (err) {
     exibirFeedback(err.message, "error");
+  }
+}
+
+async function carregarProximaMatricula() {
+  const campoMatricula = document.getElementById("fm");
+  if (!campoMatricula) return;
+
+  try {
+    const resp = await fetch("api/auth/proxima-matricula");
+    if (resp.ok) {
+      const dados = await resp.json();
+      campoMatricula.value = dados.matricula;
+    }
+  } catch (e) {
+    console.error("Erro ao pré-carregar matrícula:", e);
   }
 }
 
@@ -850,6 +867,16 @@ function filtrarMultas(status) {
   document.querySelectorAll("#filtros button").forEach(btn => {
     btn.className = btn.getAttribute("data-f") === status ? "btn" : "btn s";
   });
+}
+
+const VALOR_DIARIO_MULTA = 2.00; // RN11: R$ 2,00 por dia de atraso
+
+function calcularDiasAtraso(dataPrevistaIso, hojeIsoStr) {
+  if (!dataPrevistaIso || dataPrevistaIso >= hojeIsoStr) return 0;
+  const dtPrevista = new Date(`${dataPrevistaIso}T00:00:00`);
+  const dtHoje = new Date(`${hojeIsoStr}T00:00:00`);
+  const diffMs = dtHoje - dtPrevista;
+  return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
 }
 
 // ---------- Reservas (Admin / Bibliotecário) ----------

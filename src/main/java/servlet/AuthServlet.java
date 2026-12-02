@@ -61,6 +61,14 @@ public class AuthServlet extends ApiServlets {
             });
             return;
         }
+        if ("/proxima-matricula".equals(path)) {
+            // Valide aqui se o usuário logado na sessão possui Perfil.BIBLIOTECARIO (403
+            // caso contrário)
+            String proximaMatricula = authService.gerarProximaMatricula();
+            resp.setContentType("application/json;charset=UTF-8");
+            resp.getWriter().write("{\"matricula\":\"" + proximaMatricula + "\"}");
+            return;
+        }
         enviarErro(resp, HttpServletResponse.SC_NOT_FOUND, "Endpoint não encontrado.");
     }
 
@@ -123,4 +131,3 @@ public class AuthServlet extends ApiServlets {
         enviarJson(resp, HttpServletResponse.SC_CREATED, sanitizarUsuario(novoUsuario));
     }
 }
-

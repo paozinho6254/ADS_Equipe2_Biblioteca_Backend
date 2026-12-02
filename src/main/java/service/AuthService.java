@@ -7,7 +7,8 @@ import model.Aluno;
 import model.Usuario;
 
 /**
- * Serviço responsável por autenticação (UC1) e cadastro de usuários (UC1e1 / RN01 / RN02).
+ * Serviço responsável por autenticação (UC1) e cadastro de usuários (UC1e1 /
+ * RN01 / RN02).
  */
 public class AuthService {
 
@@ -41,7 +42,8 @@ public class AuthService {
     }
 
     /**
-     * Cadastra um novo usuário validando perfil e campos obrigatórios de Aluno (RN01 / RN02).
+     * Cadastra um novo usuário validando perfil e campos obrigatórios de Aluno
+     * (RN01 / RN02).
      */
     public void cadastrarUsuario(Usuario usuario) {
         if (usuario == null) {
@@ -53,6 +55,9 @@ public class AuthService {
         }
 
         if (usuario instanceof Aluno aluno) {
+            if (isBlank(aluno.getMatricula())) {
+                aluno.setMatricula(gerarProximaMatricula());
+            }
             if (isBlank(aluno.getMatricula()) || isBlank(aluno.getCurso()) || isBlank(aluno.getEndereco())) {
                 throw new IllegalArgumentException(
                         "Cadastro de aluno exige matrícula, curso e endereço (RN02).");
@@ -78,7 +83,20 @@ public class AuthService {
     }
 
     /**
-     * Lista os alunos cadastrados aplicando filtro opcional por nome, matrícula ou e-mail.
+     * incrementa o valor da matrícula
+     */
+    public String gerarProximaMatricula() {
+        try {
+            int anoAtual = java.time.Year.now().getValue();
+            return usuarioDAO.gerarProximaMatricula(anoAtual);
+        } catch (SQLException e) {
+            throw new RuntimeException("Erro ao gerar próxima matrícula.", e);
+        }
+    }
+
+    /**
+     * Lista os alunos cadastrados aplicando filtro opcional por nome, matrícula ou
+     * e-mail.
      */
     public java.util.List<Aluno> listarAlunos(String filtro) {
         try {

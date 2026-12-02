@@ -138,6 +138,29 @@ public class UsuarioDAO {
         return alunos;
     }
 
+    public String gerarProximaMatricula(int ano) throws SQLException {
+    String prefixoAno = String.valueOf(ano);
+    String sql = """
+            SELECT COALESCE(MAX(CAST(SUBSTRING(matricula, 5) AS UNSIGNED)), 0) AS ultimo_seq
+            FROM usuarios
+            WHERE perfil = 'ALUNO'
+              AND matricula LIKE ?
+              AND CHAR_LENGTH(matricula) = 8
+            """;
+
+    try (Connection conn = config.ConnectionFactory.getConnection();
+         PreparedStatement stmt = conn.prepareStatement(sql)) {
+        stmt.setString(1, prefixoAno + "%");
+        try (ResultSet rs = stmt.executeQuery()) {
+            int proximoSeq = 1;
+            if (rs.next()) {
+                proximoSeq = rs.getInt("ultimo_seq") + 1;
+            }
+            return String.format("%d%04d", ano, proximoSeq);
+        }
+    }
+}
+    
     private Usuario mapearUsuario(ResultSet rs) throws SQLException {
         int id = rs.getInt("id");
         String nome = rs.getString("nome");
