@@ -24,15 +24,15 @@
   <main class="main">
     <div class="top"><h1>Relatórios gerenciais</h1><span class="role" id="user-role">Carregando...</span></div>
     <div id="feedback" class="alert" role="alert"></div>
-    <div class="card">
+<div class="card">
       <div class="row">
-        <div><label for="rd">De</label><input id="rd" type="date"></div>
-        <div><label for="re">Até</label><input id="re" type="date"></div>
+        <div><label for="rd">De (vencimento)</label><input id="rd" type="date"></div>
+        <div><label for="re">Até (vencimento)</label><input id="re" type="date"></div>
         <div><label for="ra">Aluno</label>
           <select id="ra"><option value="">Todos</option></select>
         </div>
-        <button class="btn" type="button" onclick="aplicarFiltrosRelatorio()">Gerar relatório</button>
         <button class="btn s" type="button" onclick="limparFiltrosRelatorio()">Limpar filtros</button>
+        <button class="btn s" type="button" onclick="baixarRelatorioAtrasosTxt()">Baixar (.TXT)</button>
       </div>
     </div>
     <div class="g3">
@@ -49,6 +49,6 @@
     </div>
   </main>
 </div>
-<script src="script.js"></script>
+<script src="script.js?v=2"></script>
 </body>
 </html>

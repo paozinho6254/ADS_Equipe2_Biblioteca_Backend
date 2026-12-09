@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Meu histórico - UniBiblio</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-page="historico-aluno">
+<div class="app">
+  <nav class="side">
+    <div class="brand">UniBiblio</div>
+    <a href="minha-area.html" data-roles="ALUNO">Minha área</a>
+    <a href="historico-aluno.html" class="on" data-roles="ALUNO">Meu histórico</a>
+    <a href="reservas-aluno.html" data-roles="ALUNO">Reservas</a>
+    <a class="out" href="index.html" onclick="sair(event)">Sair</a>
+  </nav>
+  <main class="main">
+    <div class="top"><h1>Meu histórico de empréstimos</h1><span class="role" id="user-role">Carregando...</span></div>
+    <div id="feedback" class="alert" role="alert"></div>
+
+    <div class="g4">
+      <div class="card kpi"><span>Total de empréstimos</span><b id="ha-total">0</b></div>
+      <div class="card kpi"><span>Em andamento</span><b id="ha-ativos">0</b></div>
+      <div class="card kpi"><span>Devolvidos no prazo</span><b id="ha-prazo">0</b></div>
+      <div class="card kpi"><span>Devolvidos com atraso</span><b id="ha-atraso">0</b></div>
+    </div>
+
+    <div class="card">
+      <div class="bar" style="margin-bottom:12px">
+        <input id="ha-busca" placeholder="Pesquisar por título, autor ou código do exemplar" oninput="filtrarHistoricoAluno()">
+        <select id="ha-status" onchange="filtrarHistoricoAluno()" style="max-width:240px">
+          <option value="TODOS">Todas as situações</option>
+          <option value="ATIVO">Ativos</option>
+          <option value="DEVOLVIDO_NO_PRAZO">Devolvidos no prazo</option>
+          <option value="DEVOLVIDO_COM_ATRASO">Devolvidos com atraso</option>
+        </select>
+      </div>
+      <div class="tw"><table id="tha">
+        <thead>
+          <tr>
+            <th>Livro</th>
+            <th>Exemplar</th>
+            <th>Retirada</th>
+            <th>Previsão</th>
+            <th>Devolução</th>
+            <th>Situação</th>
+          </tr>
+        </thead>
+        <tbody><tr><td colspan="6" class="mu">Carregando histórico...</td></tr></tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h3>Histórico de multas</h3>
+      <div class="tw"><table id="thm">
+        <thead>
+          <tr>
+            <th>Livro</th>
+            <th>Dias de atraso</th>
+            <th>Valor</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody><tr><td colspan="4" class="mu">Carregando multas...</td></tr></tbody>
+      </table></div>
+    </div>
+  </main>
+</div>
+<script src="script.js"></script>
+<script>
+(function () {
+  let historicoCache = [];
+
+  async function iniciarPaginaHistoricoAluno() {
+    try {
+      const me = (typeof usuarioAtual !== "undefined" && usuarioAtual)
+        ? usuarioAtual
+        : await apiFetch("api/auth/me");
+
+      if (!me || me.perfil !== "ALUNO") {
+        window.location.href = "inicio.html";
+        return;
+      }
+
+      const [historico, multas] = await Promise.all([
+        apiFetch("api/emprestimos/historico"),
+        apiFetch("api/multas")
+      ]);
+
+      historicoCache = historico || [];
+
+      document.getElementById("ha-total").textContent = historicoCache.length;
+      document.getElementById("ha-ativos").textContent =
+        historicoCache.filter(e => e.status === "ATIVO").length;
+      document.getElementById("ha-prazo").textContent =
+        historicoCache.filter(e => e.status === "DEVOLVIDO_NO_PRAZO").length;
+      document.getElementById("ha-atraso").textContent =
+        historicoCache.filter(e => e.status === "DEVOLVIDO_COM_ATRASO").length;
+
+      renderizarTabelaHistorico(historicoCache);
+      renderizarTabelaMultasAluno(multas || []);
+    } catch (err) {
+      exibirFeedback(err.message, "error");
+    }
+  }
+
+  function renderizarTabelaHistorico(lista) {
+    const tbody = document.querySelector("#tha tbody");
+    const hoje = hojeIso();
+
+    if (!lista || lista.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" class="mu">Nenhum empréstimo registrado no seu histórico.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = lista.map(e => {
+      const livro = e.exemplar?.livro;
+      const titulo = livro ? `${esc(livro.titulo)} <small class="mu">(${esc(livro.autorPrincipal || "")})</small>` : "—";
+      const codigo = e.exemplar?.codigoBarras || "—";
+      const atrasadoAtivo = e.status === "ATIVO" && e.dataPrevista && e.dataPrevista < hoje;
+      const situacao = atrasadoAtivo
+        ? '<span class="b r">Atrasado (Em aberto)</span>'
+        : badgeStatus(e.status);
+
+      return `
+        <tr>
+          <td>${titulo}</td>
+          <td>${esc(codigo)}</td>
+          <td>${formatarDataBr(e.dataInicio)}</td>
+          <td>${formatarDataBr(e.dataPrevista)}</td>
+          <td>${e.dataDevolucao ? formatarDataBr(e.dataDevolucao) : '<span class="mu">Em aberto</span>'}</td>
+          <td>${situacao}</td>
+        </tr>`;
+    }).join("");
+  }
+
+  function renderizarTabelaMultasAluno(multas) {
+    const tbody = document.querySelector("#thm tbody");
+    if (!multas || multas.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" class="mu">Nenhuma multa registrada no seu histórico.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = multas.map(m => {
+      const titulo = m.emprestimo?.exemplar?.livro?.titulo || "—";
+      return `
+        <tr>
+          <td>${esc(titulo)}</td>
+          <td>${m.diasAtraso} dia(s)</td>
+          <td>${formatarMoeda(m.valor)}</td>
+          <td>${badgeStatus(m.status)}</td>
+        </tr>`;
+    }).join("");
+  }
+
+  window.filtrarHistoricoAluno = function () {
+    const termo = (document.getElementById("ha-busca").value || "").toLowerCase().trim();
+    const status = document.getElementById("ha-status").value;
+
+    const filtrados = historicoCache.filter(e => {
+      if (status !== "TODOS" && e.status !== status) return false;
+      if (!termo) return true;
+      const titulo = (e.exemplar?.livro?.titulo || "").toLowerCase();
+      const autor = (e.exemplar?.livro?.autorPrincipal || "").toLowerCase();
+      const codigo = (e.exemplar?.codigoBarras || "").toLowerCase();
+      return titulo.includes(termo) || autor.includes(termo) || codigo.includes(termo);
+    });
+
+    renderizarTabelaHistorico(filtrados);
+  };
+
+  window.addEventListener("load", iniciarPaginaHistoricoAluno);
+})();
+</script>
+</body>
+</html>

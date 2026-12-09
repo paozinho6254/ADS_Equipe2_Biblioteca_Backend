@@ -60,6 +60,22 @@
     </div>
   </main>
 </div>
+<div id="modal-comprovante-pagamento" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:1000;align-items:center;justify-content:center;padding:16px" onclick="if(event.target===this) fecharModalComprovante()">
+  <div class="card" style="max-width:520px;width:100%;margin:0;box-shadow:0 20px 40px rgba(0,0,0,0.25)">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h3 style="margin:0">Comprovante de Pagamento</h3>
+      <span class="b status-PAGA">QUITADA</span>
+    </div>
+    <p class="mu" style="margin-top:0">Pagamento confirmado no sistema. Confira os dados abaixo ou baixe o recibo em TXT.</p>
+
+    <div class="mini" id="detalhes-comprovante-pagamento" style="line-height:1.7;margin:12px 0;font-size:0.92rem"></div>
+
+    <div class="qa" style="margin-top:16px;justify-content:flex-end">
+      <button class="btn s" type="button" onclick="fecharModalComprovante()">Fechar</button>
+      <button class="btn" type="button" onclick="baixarComprovantePagamentoTxt()">Baixar comprovante (.TXT)</button>
+    </div>
+  </div>
+</div>
 <script src="script.js"></script>
 </body>
 </html>
